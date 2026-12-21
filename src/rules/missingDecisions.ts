@@ -54,27 +54,6 @@ export const MISSING_DECISIONS: MissingDecision[] = [
     question: 'Do you have a preferred platform or technology (e.g., WordPress, Shopify, custom code)?',
     checklistItem: 'Preferred platform or technology identified',
   },
-  {
-    id: 'contact-form',
-    label: 'Contact form',
-    keywords: ['contact', 'form', 'enquiry', 'inquiry', 'message'],
-    question: 'Do you need a contact form on the website?',
-    checklistItem: 'Contact form requirement confirmed',
-  },
-  {
-    id: 'login',
-    label: 'Login / user authentication',
-    keywords: ['login', 'sign in', 'signin', 'authenticate', 'auth', 'signup', 'sign up', 'register', 'account'],
-    question: 'Do users need to log in or create accounts?',
-    checklistItem: 'Login / authentication requirement confirmed',
-  },
-  {
-    id: 'max-pages',
-    label: 'Maximum number of pages',
-    keywords: ['page', 'pages', 'max', 'limit', 'maximum', 'up to'],
-    question: 'What is the maximum number of pages needed?',
-    checklistItem: 'Maximum page limit confirmed',
-  },
 ];
 
 /**

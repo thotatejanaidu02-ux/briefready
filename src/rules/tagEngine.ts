@@ -234,6 +234,64 @@ function detectConfirmed(text: string): ReviewPoint[] {
     }
   }
 
+  // --- Feature / limit detection (Confirmed only when stated) ---
+  // Contact form
+  const contactFormRegex = /\bcontact\s+form\b/gi;
+  const contactMatches = findAllMatches(text, contactFormRegex);
+  for (const m of contactMatches) {
+    if (isNegatedInClause(text, m.index)) continue;
+    const already = points.some((p) => p.id === 'confirmed-contact-form');
+    if (!already) {
+      points.push({
+        id: 'confirmed-contact-form',
+        tag: 'confirmed',
+        label: 'Contact form',
+        quote: m.match.trim(),
+        highlightStart: m.index,
+        highlightEnd: m.index + m.match.length,
+        checklistItem: 'Contact form requirement confirmed',
+      });
+    }
+  }
+
+  // Login / sign up
+  const loginRegex = /\b(?:sign\s*up|signup|sign-up|login)\b/gi;
+  const loginMatches = findAllMatches(text, loginRegex);
+  for (const m of loginMatches) {
+    if (isNegatedInClause(text, m.index)) continue;
+    const already = points.some((p) => p.id === 'confirmed-login');
+    if (!already) {
+      points.push({
+        id: 'confirmed-login',
+        tag: 'confirmed',
+        label: 'Login / sign up',
+        quote: m.match.trim(),
+        highlightStart: m.index,
+        highlightEnd: m.index + m.match.length,
+        checklistItem: 'Login / authentication requirement confirmed',
+      });
+    }
+  }
+
+  // Page limits: "max 5 pages", "up to 5 pages", "5 pages"
+  const pageLimitRegex = /\b(?:max|up to)?\s*\d+\s+pages?\b/gi;
+  const pageMatches = findAllMatches(text, pageLimitRegex);
+  for (const m of pageMatches) {
+    if (isNegatedInClause(text, m.index)) continue;
+    const already = points.some((p) => p.id === 'confirmed-page-limit');
+    if (!already) {
+      points.push({
+        id: 'confirmed-page-limit',
+        tag: 'confirmed',
+        label: 'Page limit',
+        quote: m.match.trim(),
+        highlightStart: m.index,
+        highlightEnd: m.index + m.match.length,
+        checklistItem: 'Maximum page limit confirmed',
+      });
+    }
+  }
+
   return points;
 }
 
@@ -312,6 +370,17 @@ export function buildReview(text: string): {
   const hasConfirmedDate = confirmed.some((p) => p.id === 'confirmed-date');
   // If a budget is confirmed, remove budget from missing
   const hasConfirmedBudget = confirmed.some((p) => p.id === 'confirmed-budget');
+  // If contact form or login is confirmed, remove features from missing
+  const hasConfirmedContactForm = confirmed.some(
+    (p) => p.id === 'confirmed-contact-form'
+  );
+  const hasConfirmedLogin = confirmed.some((p) => p.id === 'confirmed-login');
+  const hasConfirmedFeature =
+    hasConfirmedContactForm || hasConfirmedLogin;
+  // If a page limit is confirmed, remove pages from missing
+  const hasConfirmedPageLimit = confirmed.some(
+    (p) => p.id === 'confirmed-page-limit'
+  );
 
   const missing: ReviewPoint[] = [];
   for (const d of missingDecisions) {
@@ -319,6 +388,10 @@ export function buildReview(text: string): {
     if (d.id === 'deadline' && hasConfirmedDate) continue;
     // Skip budget if a budget is confirmed
     if (d.id === 'budget' && hasConfirmedBudget) continue;
+    // Skip features if contact form or login is confirmed
+    if (d.id === 'features' && hasConfirmedFeature) continue;
+    // Skip pages if a page limit is confirmed
+    if (d.id === 'pages' && hasConfirmedPageLimit) continue;
 
     missing.push({
       id: `missing-${d.id}`,

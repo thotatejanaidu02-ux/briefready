@@ -111,33 +111,51 @@ describe('buildReview', () => {
     expect(result.confirmed.length).toBe(1);
   });
 
-  it('test 12: Contact form missing -> flagged as Missing', () => {
-    const result = buildReview('I need a website');
-    const contactMissing = result.missing.find((p) => p.id === 'missing-contact-form');
-    expect(contactMissing).toBeDefined();
+  it('test 12: "I need a website with a contact form and login. Max 5 pages." -> website, contact form, login, Max 5 pages all Confirmed', () => {
+    const result = buildReview(
+      'I need a website with a contact form and login. Max 5 pages.'
+    );
+    const website = result.confirmed.find((p) => p.quote === 'website');
+    const contactForm = result.confirmed.find(
+      (p) => p.id === 'confirmed-contact-form'
+    );
+    const login = result.confirmed.find((p) => p.id === 'confirmed-login');
+    const pageLimit = result.confirmed.find(
+      (p) => p.id === 'confirmed-page-limit'
+    );
+    expect(website).toBeDefined();
+    expect(contactForm).toBeDefined();
+    expect(contactForm?.quote).toBe('contact form');
+    expect(login).toBeDefined();
+    expect(login?.quote).toBe('login');
+    expect(pageLimit).toBeDefined();
+    expect(pageLimit?.quote).toBe('Max 5 pages');
+    expect(result.missing.find((p) => p.id === 'missing-features')).toBeUndefined();
+    expect(result.missing.find((p) => p.id === 'missing-pages')).toBeUndefined();
   });
 
-  it('test 13: Login missing -> flagged as Missing', () => {
-    const result = buildReview('I need a website');
-    const loginMissing = result.missing.find((p) => p.id === 'missing-login');
-    expect(loginMissing).toBeDefined();
+  it('test 13: "I need a logo for my shop" -> no contact form, login or page limit anywhere', () => {
+    const result = buildReview('I need a logo for my shop');
+    const contactForm = result.confirmed.find(
+      (p) => p.id === 'confirmed-contact-form'
+    );
+    const login = result.confirmed.find((p) => p.id === 'confirmed-login');
+    const pageLimit = result.confirmed.find(
+      (p) => p.id === 'confirmed-page-limit'
+    );
+    expect(contactForm).toBeUndefined();
+    expect(login).toBeUndefined();
+    expect(pageLimit).toBeUndefined();
+    expect(result.missing.find((p) => p.id === 'missing-features')).toBeDefined();
+    expect(result.missing.find((p) => p.id === 'missing-pages')).toBeDefined();
   });
 
-  it('test 14: Max pages missing -> flagged as Missing', () => {
-    const result = buildReview('I need a website');
-    const pagesMissing = result.missing.find((p) => p.id === 'missing-max-pages');
-    expect(pagesMissing).toBeDefined();
-  });
-
-  it('test 15: Contact form mentioned -> not Missing', () => {
-    const result = buildReview('I need a website with a contact form');
-    const contactMissing = result.missing.find((p) => p.id === 'missing-contact-form');
-    expect(contactMissing).toBeUndefined();
-  });
-
-  it('test 16: Login mentioned -> not Missing', () => {
-    const result = buildReview('I need a website with login');
-    const loginMissing = result.missing.find((p) => p.id === 'missing-login');
-    expect(loginMissing).toBeUndefined();
+  it('test 14: "Build a website. No login needed." -> login not Confirmed', () => {
+    const result = buildReview('Build a website. No login needed.');
+    const login = result.confirmed.find((p) => p.id === 'confirmed-login');
+    expect(login).toBeUndefined();
+    const website = result.confirmed.find((p) => p.quote === 'website');
+    expect(website).toBeDefined();
+    expect(result.missing.find((p) => p.id === 'missing-features')).toBeDefined();
   });
 });
