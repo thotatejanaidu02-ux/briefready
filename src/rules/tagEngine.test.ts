@@ -110,4 +110,34 @@ describe('buildReview', () => {
     expect(app).toBeUndefined();
     expect(result.confirmed.length).toBe(1);
   });
+
+  it('test 12: Contact form missing -> flagged as Missing', () => {
+    const result = buildReview('I need a website');
+    const contactMissing = result.missing.find((p) => p.id === 'missing-contact-form');
+    expect(contactMissing).toBeDefined();
+  });
+
+  it('test 13: Login missing -> flagged as Missing', () => {
+    const result = buildReview('I need a website');
+    const loginMissing = result.missing.find((p) => p.id === 'missing-login');
+    expect(loginMissing).toBeDefined();
+  });
+
+  it('test 14: Max pages missing -> flagged as Missing', () => {
+    const result = buildReview('I need a website');
+    const pagesMissing = result.missing.find((p) => p.id === 'missing-max-pages');
+    expect(pagesMissing).toBeDefined();
+  });
+
+  it('test 15: Contact form mentioned -> not Missing', () => {
+    const result = buildReview('I need a website with a contact form');
+    const contactMissing = result.missing.find((p) => p.id === 'missing-contact-form');
+    expect(contactMissing).toBeUndefined();
+  });
+
+  it('test 16: Login mentioned -> not Missing', () => {
+    const result = buildReview('I need a website with login');
+    const loginMissing = result.missing.find((p) => p.id === 'missing-login');
+    expect(loginMissing).toBeUndefined();
+  });
 });
