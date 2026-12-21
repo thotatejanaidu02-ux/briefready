@@ -1,0 +1,501 @@
+import { VAGUE_WORDS, buildVagueWordRegex } from './vagueWords';
+import { findMissingDecisions } from './missingDecisions';
+
+export type ReviewTag = 'confirmed' | 'unclear' | 'missing';
+
+export interface ReviewPoint {
+  id: string;
+  tag: ReviewTag;
+  label: string;
+  quote: string;            // exact words quoted from the original text
+  question?: string;        // for missing/unclear: question to ask client
+  highlightStart: number;   // character start position in original text
+  highlightEnd: number;     // character end position (exclusive)
+  checklistItem?: string;   // for confirmed: checklist item
+}
+
+/**
+ * Check if a word/phrase at a given position is negated within its clause.
+ * Looks for negation words before the match in the same clause.
+ */
+function isNegatedInClause(text: string, matchIndex: number): boolean {
+  const clauseStart = text.lastIndexOf('.', matchIndex);
+  const clauseStart2 = text.lastIndexOf('!', matchIndex);
+  const clauseStart3 = text.lastIndexOf('?', matchIndex);
+  const start = Math.max(clauseStart, clauseStart2, clauseStart3, 0);
+
+  const clause = text.slice(start, matchIndex);
+  const words = clause.split(/\s+/).slice(-6);
+
+  const negationWords = [
+    'not', 'no', 'never', 'dont', 'don\'t', 'doesnt', 'doesn\'t',
+    'didnt', 'didn\'t', 'wont', 'won\'t', 'cant', 'can\'t', 'cannot',
+  ];
+
+  return words.some((w) => {
+    const clean = w.toLowerCase().replace(/[.,;:!?]/g, '');
+    return negationWords.includes(clean);
+  });
+}
+
+/**
+ * Find all matches of a regex in text, returning match objects with positions.
+ */
+function findAllMatches(text: string, regex: RegExp): Array<{ match: string; index: number }> {
+  const results: Array<{ match: string; index: number }> = [];
+  let m: RegExpExecArray | null;
+  const localRegex = new RegExp(regex.source, regex.flags);
+  while ((m = localRegex.exec(text)) !== null) {
+    results.push({ match: m[0], index: m.index });
+    if (localRegex.lastIndex === m.index) {
+      localRegex.lastIndex++;
+    }
+  }
+  return results;
+}
+
+/**
+ * Deliverable nouns and their labels.
+ * Longer phrases listed first so they match before shorter contained phrases
+ * (e.g. "mobile app" matches before "app").
+ */
+const DELIVERABLE_NOUNS: Array<{ noun: string; label: string; quote: string }> = [
+  { noun: 'customer portal', label: 'Customer portal', quote: 'customer portal' },
+  { noun: 'e-commerce site', label: 'E-commerce site', quote: 'e-commerce site' },
+  { noun: 'online store', label: 'Online store', quote: 'online store' },
+  { noun: 'landing page', label: 'Landing page', quote: 'landing page' },
+  { noun: 'mobile app', label: 'Mobile app', quote: 'mobile app' },
+  { noun: 'online shop', label: 'Online shop', quote: 'online shop' },
+  { noun: 'dashboard', label: 'Dashboard', quote: 'dashboard' },
+  { noun: 'web page', label: 'Web page', quote: 'web page' },
+  { noun: 'website', label: 'Website', quote: 'website' },
+  { noun: 'content', label: 'Content', quote: 'content' },
+  { noun: 'portal', label: 'Portal', quote: 'portal' },
+  { noun: 'logo', label: 'Logo', quote: 'logo' },
+  { noun: 'app', label: 'App', quote: 'app' },
+];
+
+/**
+ * Action verbs that indicate a deliverable request.
+ */
+const DELIVERABLE_VERBS = ['need', 'want', 'looking for', 'build', 'create', 'make', 'design', 'develop'];
+
+/**
+ * Conflict indicators: words/phrases that signal deliverables are offered
+ * as alternatives or disagreements rather than joint requirements.
+ */
+const CONFLICT_INDICATORS = [
+  /\bwhereas\b/i,
+  /\bbut I think\b/i,
+  /\bnot sure if\b/i,
+  /\bor\b/i,
+];
+
+function hasConflictIndicators(text: string): boolean {
+  return CONFLICT_INDICATORS.some((regex) => regex.test(text));
+}
+
+function isDeliverablePoint(p: { label: string }): boolean {
+  return [
+    'Website', 'App', 'Logo', 'Content', 'Online store',
+    'Landing page', 'Web page', 'Portal', 'Dashboard',
+    'Mobile app', 'Online shop', 'E-commerce site',
+    'Customer portal',
+  ].includes(p.label);
+}
+
+const NEGATION_WORDS = [
+  'not', 'no', 'never', 'dont', 'don\'t', 'doesnt', 'doesn\'t',
+  'didnt', 'didn\'t', 'wont', 'won\'t', 'cant', 'can\'t', 'cannot',
+];
+
+/**
+ * Detect confirmed deliverables, budgets, and dates from the text.
+ * Respects negation per clause. Longer phrases match first.
+ */
+function detectConfirmed(text: string): ReviewPoint[] {
+  const points: ReviewPoint[] = [];
+  const coveredRanges: { start: number; end: number }[] = [];
+
+  // --- Deliverables (longest phrases first) ---
+  for (const noun of DELIVERABLE_NOUNS) {
+    const nounRegex = new RegExp(`\\b${noun.noun.replace(/ /g, '\\s+')}\\b`, 'gi');
+    const matches = findAllMatches(text, nounRegex);
+
+    for (const m of matches) {
+      // Skip if this match overlaps with an already-covered longer phrase
+      if (coveredRanges.some((r) => m.index < r.end && m.index + m.match.length > r.start)) {
+        continue;
+      }
+
+      // Check if a deliverable verb appears nearby before the match
+      const contextStart = Math.max(0, m.index - 200);
+      const context = text.slice(contextStart, m.index);
+      const verbFound = DELIVERABLE_VERBS.some((v) => {
+        const vRegex = new RegExp(`\\b${v.replace(/ /g, '\\s+')}\\b`, 'gi');
+        return vRegex.test(context);
+      });
+
+      if (!verbFound) continue;
+
+      // Check negation
+      if (isNegatedInClause(text, m.index)) continue;
+
+      coveredRanges.push({ start: m.index, end: m.index + m.match.length });
+
+      points.push({
+        id: `confirmed-${noun.noun.replace(/\s+/g, '-')}`,
+        tag: 'confirmed',
+        label: noun.label,
+        quote: noun.quote,
+        highlightStart: m.index,
+        highlightEnd: m.index + m.match.length,
+        checklistItem: `${noun.label} deliverable confirmed`,
+      });
+    }
+  }
+
+  // --- Budget ---
+  const budgetPatterns = [
+    // ₹10,000
+    /₹\s*\d[\d,]*(\.\d+)?/gi,
+    // Rs 10,000 / Rs. 10000
+    /Rs\.?\s*\d[\d,]*(\.\d+)?/gi,
+    // INR 10000
+    /INR\s*\d[\d,]*(\.\d+)?/gi,
+    // $500
+    /\$\s*\d[\d,]*(\.\d+)?/gi,
+    // "15k" near budget/cost/price
+    /(budget|cost|price).{0,30}?\d+k/gi,
+    /\d+k.{0,30}?(budget|cost|price)/gi,
+  ];
+
+  for (const pattern of budgetPatterns) {
+    const matches = findAllMatches(text, pattern);
+    for (const m of matches) {
+      // Only treat as budget if it's near a budget/cost/price word, or is a currency symbol amount
+      const isCurrency = /^[₹$]/.test(m.match) || /^Rs\.?\s/.test(m.match) || /^INR\s/.test(m.match);
+      const hasBudgetWord = /budget|cost|price/i.test(m.match);
+
+      if (!isCurrency && !hasBudgetWord) continue;
+
+      // Check negation in the surrounding context
+      const contextStart = Math.max(0, m.index - 50);
+      const context = text.slice(contextStart, m.index);
+      const negated = NEGATION_WORDS.some((w) => {
+        const clean = w.toLowerCase().replace(/[.,;:!?]/g, '');
+        return context.toLowerCase().includes(clean);
+      });
+
+      if (negated) continue;
+
+      const already = points.some((p) => p.id === 'confirmed-budget');
+      if (!already) {
+        points.push({
+          id: 'confirmed-budget',
+          tag: 'confirmed',
+          label: 'Budget or price',
+          quote: m.match.trim(),
+          highlightStart: m.index,
+          highlightEnd: m.index + m.match.length,
+          checklistItem: 'Budget or price stated',
+        });
+      }
+    }
+  }
+
+  // --- Dates ---
+  const datePatterns = [
+    // 25 December, 20 Jan
+    /\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    // Jan 20
+    /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\b/gi,
+    // 25/12/2026, 25-12-2026
+    /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g,
+  ];
+
+  for (const pattern of datePatterns) {
+    const matches = findAllMatches(text, pattern);
+    for (const m of matches) {
+      if (isNegatedInClause(text, m.index)) continue;
+
+      const already = points.some((p) => p.id === 'confirmed-date');
+      if (!already) {
+        points.push({
+          id: 'confirmed-date',
+          tag: 'confirmed',
+          label: 'Date or deadline',
+          quote: m.match.trim(),
+          highlightStart: m.index,
+          highlightEnd: m.index + m.match.length,
+          checklistItem: 'Date or deadline stated in the request',
+        });
+      }
+    }
+  }
+
+  return points;
+}
+
+/**
+ * Detect vague words → Unclear points. Respects negation.
+ */
+function detectUnclear(text: string): ReviewPoint[] {
+  const points: ReviewPoint[] = [];
+  const seen = new Set<string>();
+
+  for (const word of VAGUE_WORDS) {
+    const regex = buildVagueWordRegex(word);
+    const matches = findAllMatches(text, regex);
+
+    for (const m of matches) {
+      const key = m.match.toLowerCase();
+      if (seen.has(key)) continue;
+
+      // Negated vague word is not Unclear
+      if (isNegatedInClause(text, m.index)) continue;
+
+      seen.add(key);
+      points.push({
+        id: `unclear-${key.replace(/\s+/g, '-')}`,
+        tag: 'unclear',
+        label: `What does "${m.match}" mean?`,
+        quote: m.match,
+        question: `Can you clarify what you mean by "${m.match}"?`,
+        highlightStart: m.index,
+        highlightEnd: m.index + m.match.length,
+      });
+    }
+  }
+
+  return points;
+}
+
+/**
+ * Build the full review from the input text.
+ */
+export function buildReview(text: string): {
+  confirmed: ReviewPoint[];
+  unclear: ReviewPoint[];
+  missing: ReviewPoint[];
+} {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return { confirmed: [], unclear: [], missing: [] };
+  }
+
+  let confirmed = detectConfirmed(trimmed);
+  let unclear = detectUnclear(trimmed);
+  const missingDecisions = findMissingDecisions(trimmed);
+
+  // Conflict detection: if different deliverables are offered as alternatives
+  // or disagreements, tag them Unclear instead of Confirmed.
+  if (hasConflictIndicators(trimmed)) {
+    const confirmedDeliverables = confirmed.filter(isDeliverablePoint);
+    if (confirmedDeliverables.length >= 2) {
+      const conflictOptions = confirmedDeliverables.map((p) => p.quote).join(' or ');
+      const conflictQuestion = `Which one do you want: ${conflictOptions}?`;
+
+      const conflictingUnclear: ReviewPoint[] = confirmedDeliverables.map((p) => ({
+        ...p,
+        tag: 'unclear' as ReviewTag,
+        label: `Which deliverable — ${conflictOptions}?`,
+        question: conflictQuestion,
+      }));
+
+      confirmed = confirmed.filter((p) => !isDeliverablePoint(p));
+      unclear = [...unclear, ...conflictingUnclear];
+    }
+  }
+
+  // If a date is confirmed, remove deadline from missing
+  const hasConfirmedDate = confirmed.some((p) => p.id === 'confirmed-date');
+  // If a budget is confirmed, remove budget from missing
+  const hasConfirmedBudget = confirmed.some((p) => p.id === 'confirmed-budget');
+
+  const missing: ReviewPoint[] = [];
+  for (const d of missingDecisions) {
+    // Skip deadline if a date is confirmed
+    if (d.id === 'deadline' && hasConfirmedDate) continue;
+    // Skip budget if a budget is confirmed
+    if (d.id === 'budget' && hasConfirmedBudget) continue;
+
+    missing.push({
+      id: `missing-${d.id}`,
+      tag: 'missing',
+      label: d.label,
+      quote: 'not stated',
+      question: d.question,
+      highlightStart: -1,
+      highlightEnd: -1,
+      checklistItem: d.checklistItem,
+    });
+  }
+
+  return { confirmed, unclear, missing };
+}
+
+/**
+ * Generate the draft brief with new sections.
+ */
+export function generateBrief(
+  confirmed: ReviewPoint[],
+  unclear: ReviewPoint[],
+  missing: ReviewPoint[],
+  originalText: string
+): string {
+  const lines: string[] = [];
+
+  lines.push('=== PROJECT BRIEF (DRAFT) ===');
+  lines.push('');
+
+  // Original request
+  lines.push('Original request:');
+  lines.push(`"${originalText}"`);
+  lines.push('');
+
+  // Confirmed
+  lines.push('Confirmed requirements:');
+  const confirmedDeliverables = confirmed.filter((p) =>
+    p.label === 'Website' || p.label === 'App' || p.label === 'Logo' ||
+    p.label === 'Content' || p.label === 'Online store' || p.label === 'Landing page' ||
+    p.label === 'Web page' || p.label === 'Portal' || p.label === 'Dashboard' ||
+    p.label === 'Mobile app' || p.label === 'Online shop' || p.label === 'E-commerce site' ||
+    p.label === 'Customer portal'
+  );
+  const confirmedOther = confirmed.filter((p) =>
+    p.label !== 'Website' && p.label !== 'App' && p.label !== 'Logo' &&
+    p.label !== 'Content' && p.label !== 'Online store' && p.label !== 'Landing page' &&
+    p.label !== 'Web page' && p.label !== 'Portal' && p.label !== 'Dashboard' &&
+    p.label !== 'Mobile app' && p.label !== 'Online shop' && p.label !== 'E-commerce site' &&
+    p.label !== 'Customer portal'
+  );
+
+  if (confirmedDeliverables.length > 0) {
+    confirmedDeliverables.forEach((p) => {
+      lines.push(`- ${p.label} — "${p.quote}"`);
+    });
+  } else {
+    lines.push('- None identified yet');
+  }
+  if (confirmedOther.length > 0) {
+    confirmedOther.forEach((p) => {
+      lines.push(`- ${p.label} — "${p.quote}"`);
+    });
+  }
+  lines.push('');
+
+  // Unclear
+  lines.push('Unclear wording:');
+  if (unclear.length > 0) {
+    unclear.forEach((p) => {
+      lines.push(`- "${p.quote}" — ${p.label}`);
+      if (p.question) {
+        lines.push(`  Question: ${p.question}`);
+      }
+    });
+  } else {
+    lines.push('- None identified yet');
+  }
+  lines.push('');
+
+  // Missing
+  lines.push('Missing decisions:');
+  if (missing.length > 0) {
+    missing.forEach((p) => {
+      lines.push(`- ${p.label}`);
+      if (p.question) {
+        lines.push(`  Question: ${p.question}`);
+      }
+    });
+  } else {
+    lines.push('- None identified yet');
+  }
+  lines.push('');
+
+  // Deliverables (only real deliverables)
+  lines.push('Deliverables:');
+  if (confirmedDeliverables.length > 0) {
+    lines.push(confirmedDeliverables.map((p) => p.label).join(', '));
+  } else {
+    lines.push('Not yet specified');
+  }
+  lines.push('');
+
+  // Checklist
+  lines.push('Checklist:');
+  const checklistItems = confirmed.filter((p) => p.checklistItem);
+  if (checklistItems.length > 0) {
+    checklistItems.forEach((p) => {
+      lines.push(`- [ ] ${p.checklistItem}`);
+    });
+  } else {
+    lines.push('- [ ] No clearly stated deliverables found. Confirm with the client.');
+  }
+  lines.push('');
+
+  // Draft note
+  lines.push('Draft note:');
+  lines.push('This is a draft. Please review the original request and confirm all details with the client.');
+
+  return lines.join('\n');
+}
+
+/**
+ * Generate the client questions from unclear and missing points, sorted by importance.
+ */
+export function generateQuestions(
+  unclear: ReviewPoint[],
+  missing: ReviewPoint[]
+): { id: string; text: string; importance: 'High' | 'Medium' | 'Low'; source: 'missing' | 'unclear' }[] {
+  const questions: { id: string; text: string; importance: 'High' | 'Medium' | 'Low'; source: 'missing' | 'unclear' }[] = [];
+
+  missing.forEach((p) => {
+    if (p.question) {
+      questions.push({
+        id: p.id,
+        text: p.question,
+        importance: 'High',
+        source: 'missing',
+      });
+    }
+  });
+
+  unclear.forEach((p) => {
+    if (p.question) {
+      questions.push({
+        id: p.id,
+        text: p.question,
+        importance: 'Medium',
+        source: 'unclear',
+      });
+    }
+  });
+
+  const order: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+  questions.sort((a, b) => order[a.importance] - order[b.importance]);
+
+  return questions;
+}
+
+/**
+ * Generate "Copy as message" text — a client-friendly message with all questions.
+ */
+export function generateCopyMessage(questions: { text: string; importance: string }[]): string {
+  if (questions.length === 0) {
+    return 'Hi! Thanks for your request. Could you please clarify a few details so I can give you an accurate quote and timeline?';
+  }
+
+  const lines: string[] = [];
+  lines.push('Hi! Thanks for sending over your request. To make sure I understand everything correctly, could you please clarify the following?');
+  lines.push('');
+  questions.forEach((q, i) => {
+    lines.push(`${i + 1}. ${q.text}`);
+  });
+  lines.push('');
+  lines.push('Once you reply, I’ll prepare a detailed brief and quote for your approval.');
+  lines.push('');
+  lines.push('Thanks!');
+
+  return lines.join('\n');
+}
