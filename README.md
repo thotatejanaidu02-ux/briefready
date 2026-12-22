@@ -41,3 +41,32 @@ I shared the live link with 3 people and asked for honest feedback. These are su
 - **Tester 3:** Liked the missing-decision detection, the question list, the priority levels and the editable brief. Suggested that the tool should recognise when the input is not a client request (for example, someone asking for freelancing tips) and should give examples and action plans.
 
 **What I did with this feedback:** I kept the tool rule-based with no AI, so it never invents details, and it already shows what the client said separately from what is missing. I did not add accounts, saved briefs, sharing or PDF/Word export, because the tool has no server by design. Recognising non-client input and giving example answers are listed as limitations and future work.
+
+## Live demo
+
+https://briefready-pied-sigma.vercel.app/
+
+## Tools and AI used
+
+- React, TypeScript, Vite, Vitest (libraries and build tools)
+- Claude: used to help plan the project and write my prompts
+- OpenCode with a free Nemotron model: used to write most of the code from my prompts
+- The tool itself uses no AI. It runs fixed rules in the browser.
+
+## My contribution
+
+I am the only member of Team Gurada. I decided what the tool does, wrote the prompts, ran and tested the code, found and reported bugs, deployed it, collected feedback from testers and wrote this documentation.
+
+## Why this stack
+
+- React and Vite: fast to build and easy to learn
+- Rules in TypeScript in the browser: no server, so pasted text stays private
+- Vitest: to test the rules
+- Vercel: free hosting with HTTPS
+
+## Limitations
+
+- English only
+- Works on fixed rules, so unusual wording can be missed
+- Does not check whether the input is really a client request
+- Always read the original request as well
