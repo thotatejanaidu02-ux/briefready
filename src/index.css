@@ -508,6 +508,43 @@ textarea::placeholder {
   color: var(--color-missing);
 }
 
+/* Scope risk badges */
+.tag-badge.scope-high {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.tag-badge.scope-medium {
+  background: #b45309;
+  color: #ffffff;
+}
+
+.tag-badge.scope-low {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+/* Scope risk review points */
+.review-point.scope-risk {
+  border-color: #cbd5e1;
+}
+
+.review-point.scope-risk.selected {
+  border-color: #2563eb;
+}
+
+.review-point.scope-high.selected {
+  border-color: #dc2626;
+}
+
+.review-point.scope-medium.selected {
+  border-color: #b45309;
+}
+
+.review-point.scope-low.selected {
+  border-color: #2563eb;
+}
+
 .review-content {
   flex: 1;
   min-width: 0;

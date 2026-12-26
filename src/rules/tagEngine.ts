@@ -1,5 +1,6 @@
 import { VAGUE_WORDS, buildVagueWordRegex } from './vagueWords';
 import { findMissingDecisions } from './missingDecisions';
+import { ScopeRisk } from './scopeRisk';
 
 export type ReviewTag = 'confirmed' | 'unclear' | 'missing';
 
@@ -12,6 +13,13 @@ export interface ReviewPoint {
   highlightStart: number;   // character start position in original text
   highlightEnd: number;     // character end position (exclusive)
   checklistItem?: string;   // for confirmed: checklist item
+}
+
+export interface ScopeRiskQuestion {
+  id: string;
+  text: string;
+  importance: 'High' | 'Medium' | 'Low';
+  source: 'missing' | 'unclear' | 'scope';
 }
 
 /**
@@ -415,7 +423,8 @@ export function generateBrief(
   confirmed: ReviewPoint[],
   unclear: ReviewPoint[],
   missing: ReviewPoint[],
-  originalText: string
+  originalText: string,
+  scopeRisks?: ScopeRisk[]
 ): string {
   const lines: string[] = [];
 
@@ -486,6 +495,18 @@ export function generateBrief(
   }
   lines.push('');
 
+  // Scope risks
+  lines.push('Scope risks:');
+  if (scopeRisks && scopeRisks.length > 0) {
+    scopeRisks.forEach((r) => {
+      lines.push(`- [${r.rating}] ${r.label} — "${r.quote}"`);
+      lines.push(`  Question: ${r.question}`);
+    });
+  } else {
+    lines.push('- None identified');
+  }
+  lines.push('');
+
   // Deliverables (only real deliverables)
   lines.push('Deliverables:');
   if (confirmedDeliverables.length > 0) {
@@ -515,13 +536,15 @@ export function generateBrief(
 }
 
 /**
- * Generate the client questions from unclear and missing points, sorted by importance.
+ * Generate the client questions from unclear, missing, and scope-risk points,
+ * sorted by importance (High → Medium → Low).
  */
 export function generateQuestions(
   unclear: ReviewPoint[],
-  missing: ReviewPoint[]
-): { id: string; text: string; importance: 'High' | 'Medium' | 'Low'; source: 'missing' | 'unclear' }[] {
-  const questions: { id: string; text: string; importance: 'High' | 'Medium' | 'Low'; source: 'missing' | 'unclear' }[] = [];
+  missing: ReviewPoint[],
+  scopeRisks?: ScopeRisk[]
+): ScopeRiskQuestion[] {
+  const questions: ScopeRiskQuestion[] = [];
 
   missing.forEach((p) => {
     if (p.question) {
@@ -544,6 +567,17 @@ export function generateQuestions(
       });
     }
   });
+
+  if (scopeRisks) {
+    scopeRisks.forEach((r) => {
+      questions.push({
+        id: r.id,
+        text: r.question,
+        importance: r.rating,
+        source: 'scope',
+      });
+    });
+  }
 
   const order: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
   questions.sort((a, b) => order[a.importance] - order[b.importance]);

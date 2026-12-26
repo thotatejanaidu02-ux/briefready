@@ -6,6 +6,7 @@ import {
   generateQuestions,
   generateCopyMessage,
 } from './rules/tagEngine';
+import { detectScopeRisks, ScopeRisk, getScopeRiskLevel } from './rules/scopeRisk';
 
 const COLOR_TEXT_MUTED = '#475569';
 
@@ -29,12 +30,23 @@ function App(): JSX.Element {
     ...review.missing,
   ];
 
-  const questions = generateQuestions(review.unclear, review.missing);
+  // Scope-risk detection
+  const scopeRisks: ScopeRisk[] = detectScopeRisks(inputText);
+  const scopeRiskLevel = getScopeRiskLevel(scopeRisks);
+
+  // Combined highlightable items (review points + scope risks)
+  const allHighlightables: Array<{ id: string; highlightStart: number; highlightEnd: number; tag: string }> = [
+    ...allPoints.map((p) => ({ id: p.id, highlightStart: p.highlightStart, highlightEnd: p.highlightEnd, tag: p.tag })),
+    ...scopeRisks.map((r) => ({ id: r.id, highlightStart: r.start, highlightEnd: r.end, tag: 'scope' as const })),
+  ];
+
+  const questions = generateQuestions(review.unclear, review.missing, scopeRisks);
   const briefDraft = generateBrief(
     review.confirmed,
     review.unclear,
     review.missing,
-    inputText
+    inputText,
+    scopeRisks
   );
 
   // Initialize editedBrief when the draft changes
@@ -122,13 +134,18 @@ function App(): JSX.Element {
     setActiveHighlight((prev) => (prev === point.id ? null : point.id));
   };
 
+  // Click a scope risk -> highlight its words in original text
+  const handleSelectScopeRisk = (risk: ScopeRisk): void => {
+    setActiveHighlight((prev) => (prev === risk.id ? null : risk.id));
+  };
+
   // Check if a character position falls within an active highlight range
-  const getCharHighlight = (index: number): { tag: ReviewPoint['tag']; id: string } | null => {
+  const getCharHighlight = (index: number): { tag: string; id: string } | null => {
     if (!activeHighlight) return null;
-    const point = allPoints.find((p) => p.id === activeHighlight);
-    if (!point) return null;
-    if (index >= point.highlightStart && index < point.highlightEnd) {
-      return { tag: point.tag, id: point.id };
+    const item = allHighlightables.find((p) => p.id === activeHighlight);
+    if (!item) return null;
+    if (index >= item.highlightStart && index < item.highlightEnd) {
+      return { tag: item.tag, id: item.id };
     }
     return null;
   };
@@ -216,11 +233,13 @@ function App(): JSX.Element {
   const activePoint = activeHighlight
     ? allPoints.find((p) => p.id === activeHighlight)
     : null;
+  const activeScopeRisk = activeHighlight
+    ? scopeRisks.find((r) => r.id === activeHighlight)
+    : null;
   const isActiveMissing = activePoint?.tag === 'missing';
   const activeHasWords =
-    activePoint &&
-    activePoint.highlightStart !== -1 &&
-    activePoint.highlightEnd !== -1;
+    (activePoint && activePoint.highlightStart !== -1 && activePoint.highlightEnd !== -1) ||
+    (activeScopeRisk && activeScopeRisk.start !== -1 && activeScopeRisk.end !== -1);
 
   // Render highlighted original text using character positions (no wrapper div)
   const renderHighlightedText = (): JSX.Element => {
@@ -242,7 +261,6 @@ function App(): JSX.Element {
       if (highlight) {
         const isStart = i === 0 || !getCharHighlight(i - 1);
         if (isStart) {
-          const point = allPoints.find((p) => p.id === highlight.id);
           const wordEnd = chars.findIndex(
             (_, j) => j > i && !getCharHighlight(j)
           );
@@ -259,12 +277,18 @@ function App(): JSX.Element {
               data-highlight-id={highlight.id}
               onClick={(e) => {
                 e.stopPropagation();
-                if (point) handleSelectPoint(point);
+                const p = allPoints.find((pt) => pt.id === highlight.id);
+                const r = scopeRisks.find((sr) => sr.id === highlight.id);
+                if (p) handleSelectPoint(p);
+                if (r) handleSelectScopeRisk(r);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  if (point) handleSelectPoint(point);
+                  const p = allPoints.find((pt) => pt.id === highlight.id);
+                  const r = scopeRisks.find((sr) => sr.id === highlight.id);
+                  if (p) handleSelectPoint(p);
+                  if (r) handleSelectScopeRisk(r);
                 }
               }}
             >
@@ -415,7 +439,46 @@ function App(): JSX.Element {
                   <div className="empty-state">No missing decisions found.</div>
                 )}
 
-                {allPoints.length === 0 && (
+                {scopeRisks.length > 0 ? (
+                  <>
+                    <h3>
+                      Scope risk ({scopeRiskLevel})
+                    </h3>
+                    {scopeRisks.map((r) => (
+                      <button
+                        key={r.id}
+                        className={`review-point scope-risk scope-${r.rating.toLowerCase()} ${activeHighlight === r.id ? 'selected' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectScopeRisk(r);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelectScopeRisk(r);
+                          }
+                        }}
+                        aria-pressed={activeHighlight === r.id}
+                        aria-label={`Scope risk ${r.rating}: ${r.label}`}
+                        type="button"
+                      >
+                        <span
+                          className={`tag-badge scope-${r.rating.toLowerCase()}`}
+                        >
+                          {r.rating}
+                        </span>
+                        <div className="review-content">
+                          <div className="review-label">{r.label}</div>
+                          <p className="review-quote">“{r.quote}”</p>
+                        </div>
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  <div className="empty-state">No scope risks identified.</div>
+                )}
+
+                {allPoints.length === 0 && scopeRisks.length === 0 && (
                   <div className="empty-state">
                     Paste a client request to begin the review.
                   </div>
