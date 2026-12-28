@@ -1,6 +1,12 @@
 import { VAGUE_WORDS, buildVagueWordRegex } from './vagueWords';
 import { findMissingDecisions } from './missingDecisions';
 import { ScopeRisk } from './scopeRisk';
+import {
+  isClientRequest,
+  detectProjectType,
+  getTypeSpecificQuestions,
+  ProjectType,
+} from './inputCheck';
 
 export type ReviewTag = 'confirmed' | 'unclear' | 'missing';
 
@@ -20,6 +26,15 @@ export interface ScopeRiskQuestion {
   text: string;
   importance: 'High' | 'Medium' | 'Low';
   source: 'missing' | 'unclear' | 'scope';
+}
+
+export interface BuildReviewResult {
+  confirmed: ReviewPoint[];
+  unclear: ReviewPoint[];
+  missing: ReviewPoint[];
+  projectType: ProjectType;
+  isClientRequest: boolean;
+  inputCheckReason?: string;
 }
 
 /**
@@ -374,16 +389,26 @@ export function verifyQuotes(
 }
 
 /**
- * Build the full review from the input text.
+ * Build the full review from the input text, with input check and project type detection.
  */
-export function buildReview(text: string): {
-  confirmed: ReviewPoint[];
-  unclear: ReviewPoint[];
-  missing: ReviewPoint[];
-} {
+export function buildReview(text: string): BuildReviewResult {
   const trimmed = text.trim();
+
+  // Input check: if not a client request, return empty results
+  const inputCheck = isClientRequest(trimmed);
+  if (!inputCheck.isClientRequest) {
+    return {
+      confirmed: [],
+      unclear: [],
+      missing: [],
+      projectType: null,
+      isClientRequest: false,
+      inputCheckReason: inputCheck.reason,
+    };
+  }
+
   if (!trimmed) {
-    return { confirmed: [], unclear: [], missing: [] };
+    return { confirmed: [], unclear: [], missing: [], projectType: null, isClientRequest: true };
   }
 
   let confirmed = detectConfirmed(trimmed);
@@ -414,18 +439,18 @@ export function buildReview(text: string): {
     }
   }
 
-  // If a date is confirmed, remove deadline from missing
+  // Project type detection
+  const projectType = detectProjectType(trimmed);
+
+  // Confirmation flags for filtering missing decisions
   const hasConfirmedDate = confirmed.some((p) => p.id === 'confirmed-date');
-  // If a budget is confirmed, remove budget from missing
   const hasConfirmedBudget = confirmed.some((p) => p.id === 'confirmed-budget');
-  // If contact form or login is confirmed, remove features from missing
   const hasConfirmedContactForm = confirmed.some(
     (p) => p.id === 'confirmed-contact-form'
   );
   const hasConfirmedLogin = confirmed.some((p) => p.id === 'confirmed-login');
   const hasConfirmedFeature =
     hasConfirmedContactForm || hasConfirmedLogin;
-  // If a page limit is confirmed, remove pages from missing
   const hasConfirmedPageLimit = confirmed.some(
     (p) => p.id === 'confirmed-page-limit'
   );
@@ -440,6 +465,8 @@ export function buildReview(text: string): {
     if (d.id === 'features' && hasConfirmedFeature) continue;
     // Skip pages if a page limit is confirmed
     if (d.id === 'pages' && hasConfirmedPageLimit) continue;
+    // Logo requests do not produce pages or features questions
+    if (projectType === 'logo' && (d.id === 'pages' || d.id === 'features')) continue;
 
     missing.push({
       id: `missing-${d.id}`,
@@ -453,7 +480,24 @@ export function buildReview(text: string): {
     });
   }
 
-  return { confirmed, unclear, missing };
+  // Add type-specific missing decisions for logo type
+  if (projectType === 'logo') {
+    const logoQuestions = getTypeSpecificQuestions('logo');
+    logoQuestions.forEach((q, i) => {
+      missing.push({
+        id: `missing-logo-${i}`,
+        tag: 'missing',
+        label: q.label,
+        quote: 'not stated',
+        question: q.question,
+        highlightStart: -1,
+        highlightEnd: -1,
+        checklistItem: q.checklistItem,
+      });
+    });
+  }
+
+  return { confirmed, unclear, missing, projectType, isClientRequest: true };
 }
 
 /**
@@ -464,7 +508,8 @@ export function generateBrief(
   unclear: ReviewPoint[],
   missing: ReviewPoint[],
   originalText: string,
-  scopeRisks?: ScopeRisk[]
+  scopeRisks?: ScopeRisk[],
+  projectType?: ProjectType
 ): string {
   const lines: string[] = [];
 
@@ -474,6 +519,19 @@ export function generateBrief(
   // Original request
   lines.push('Original request:');
   lines.push(`"${originalText}"`);
+  lines.push('');
+
+  // Project type
+  lines.push('Project type:');
+  if (projectType === 'website') {
+    lines.push('- Website');
+  } else if (projectType === 'logo') {
+    lines.push('- Logo');
+  } else if (projectType === 'both') {
+    lines.push('- Website and Logo');
+  } else {
+    lines.push('- Not yet specified');
+  }
   lines.push('');
 
   // Confirmed
@@ -564,7 +622,20 @@ export function generateBrief(
       lines.push(`- [ ] ${p.checklistItem}`);
     });
   } else {
-    lines.push('- [ ] No clearly stated deliverables found. Confirm with the client.');
+    // Use type-specific checklist items when no confirmed items exist
+    if (projectType === 'website') {
+      const websiteQuestions = getTypeSpecificQuestions('website');
+      websiteQuestions.forEach((q) => {
+        lines.push(`- [ ] ${q.checklistItem}`);
+      });
+    } else if (projectType === 'logo') {
+      const logoQuestions = getTypeSpecificQuestions('logo');
+      logoQuestions.forEach((q) => {
+        lines.push(`- [ ] ${q.checklistItem}`);
+      });
+    } else {
+      lines.push('- [ ] No clearly stated deliverables found. Confirm with the client.');
+    }
   }
   lines.push('');
 

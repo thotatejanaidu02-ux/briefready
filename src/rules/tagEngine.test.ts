@@ -146,8 +146,8 @@ describe('buildReview', () => {
     expect(contactForm).toBeUndefined();
     expect(login).toBeUndefined();
     expect(pageLimit).toBeUndefined();
-    expect(result.missing.find((p) => p.id === 'missing-features')).toBeDefined();
-    expect(result.missing.find((p) => p.id === 'missing-pages')).toBeDefined();
+    expect(result.missing.find((p) => p.id === 'missing-features')).toBeUndefined();
+    expect(result.missing.find((p) => p.id === 'missing-pages')).toBeUndefined();
   });
 
   it('test 14: "Build a website. No login needed." -> login not Confirmed', () => {
@@ -157,6 +157,44 @@ describe('buildReview', () => {
     const website = result.confirmed.find((p) => p.quote === 'website');
     expect(website).toBeDefined();
     expect(result.missing.find((p) => p.id === 'missing-features')).toBeDefined();
+  });
+
+  it('test 15: Logo request does NOT produce a pages question', () => {
+    const result = buildReview('I need a logo for my bakery');
+    const pagesMissing = result.missing.find((p) => p.id === 'missing-pages');
+    expect(pagesMissing).toBeUndefined();
+    const featuresMissing = result.missing.find((p) => p.id === 'missing-features');
+    expect(featuresMissing).toBeUndefined();
+  });
+
+  it('test 16: Website request produces pages question', () => {
+    const result = buildReview('I need a website for my business');
+    const pagesMissing = result.missing.find((p) => p.id === 'missing-pages');
+    expect(pagesMissing).toBeDefined();
+  });
+
+  it('test 17: Website request does NOT produce file formats question', () => {
+    const result = buildReview('I need a website for my business');
+    const fileFormatsMissing = result.missing.find((p) => p.label === 'File formats');
+    expect(fileFormatsMissing).toBeUndefined();
+  });
+
+  it('test 18: Logo request produces file formats question', () => {
+    const result = buildReview('I need a logo for my shop');
+    const fileFormatsMissing = result.missing.find((p) => p.label === 'File formats');
+    expect(fileFormatsMissing).toBeDefined();
+  });
+
+  it('test 19: Logo request produces number of concepts question', () => {
+    const result = buildReview('I need a logo for my shop');
+    const conceptsMissing = result.missing.find((p) => p.label === 'Number of concepts');
+    expect(conceptsMissing).toBeDefined();
+  });
+
+  it('test 20: Logo request produces revision rounds question', () => {
+    const result = buildReview('I need a logo for my shop');
+    const revisionMissing = result.missing.find((p) => p.label === 'Revision rounds');
+    expect(revisionMissing).toBeDefined();
   });
 });
 

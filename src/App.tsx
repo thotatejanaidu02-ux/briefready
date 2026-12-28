@@ -8,6 +8,7 @@ import {
 } from './rules/tagEngine';
 import { detectScopeRisks, ScopeRisk, getScopeRiskLevel } from './rules/scopeRisk';
 
+
 const COLOR_TEXT_MUTED = '#475569';
 
 function App(): JSX.Element {
@@ -46,7 +47,8 @@ function App(): JSX.Element {
     review.unclear,
     review.missing,
     inputText,
-    scopeRisks
+    scopeRisks,
+    review.projectType
   );
 
   // Initialize editedBrief when the draft changes
@@ -369,6 +371,13 @@ function App(): JSX.Element {
             spellCheck={true}
           />
           <span className="char-count">{inputText.length} characters</span>
+          {!review.isClientRequest && inputText.trim() && (
+            <div className="alert alert-info">
+              {review.inputCheckReason === 'too_short'
+                ? 'Please paste a more detailed client request (at least 8 words).'
+                : 'This looks like a general question, not a client project request. Please paste the actual client message.'}
+            </div>
+          )}
           <div className="btn-group">
             <button
               className="btn btn-outline"
@@ -382,114 +391,121 @@ function App(): JSX.Element {
         </section>
 
         {/* Two-column review area with independent scrolling */}
-        <div className="review-grid">
-          {/* Original text panel */}
-          <section className="card original-text-panel">
-            <h2>Original text</h2>
-            <p>
-              Your original request appears here. Click a tagged point on the right to highlight its exact words here.
-            </p>
-            {isActiveMissing && !activeHasWords && (
-              <div className="missing-notice">
-                Not mentioned in the request
+        {review.isClientRequest && (
+          <div className="review-grid">
+            {/* Original text panel */}
+            <section className="card original-text-panel">
+              <h2>Original text</h2>
+              <p>
+                Your original request appears here. Click a tagged point on the right to highlight its exact words here.
+              </p>
+              {isActiveMissing && !activeHasWords && (
+                <div className="missing-notice">
+                  Not mentioned in the request
+                </div>
+              )}
+              <div
+                ref={originalTextRef}
+                className="scroll-pane original-text-scroll"
+                tabIndex={0}
+                aria-label="Original text"
+              >
+                {renderHighlightedText()}
               </div>
-            )}
-            <div
-              ref={originalTextRef}
-              className="scroll-pane original-text-scroll"
-              tabIndex={0}
-              aria-label="Original text"
-            >
-              {renderHighlightedText()}
-            </div>
-          </section>
+            </section>
 
-          {/* Review panel */}
-          <section className="card review-panel">
-            <h2>Review &amp; tags</h2>
-            <p>
-              Each point is tagged <strong>Confirmed</strong>, <strong>Unclear</strong>, or <strong>Missing</strong>. Click any point to highlight its words in the original text on the left.
-            </p>
-            <div className="scroll-pane review-scroll" tabIndex={0} aria-label="Review points">
-              <div className="review-list">
-                {review.confirmed.length > 0 ? (
-                  <>
-                    <h3>Confirmed ({review.confirmed.length})</h3>
-                    {review.confirmed.map((p) => renderReviewPoint(p, 'confirmed', 'Confirmed'))}
-                  </>
-                ) : (
-                  <div className="empty-state">No confirmed requirements found yet.</div>
-                )}
+            {/* Review panel */}
+            <section className="card review-panel">
+              <h2>Review &amp; tags</h2>
+              <p>
+                Each point is tagged <strong>Confirmed</strong>, <strong>Unclear</strong>, or <strong>Missing</strong>. Click any point to highlight its words in the original text on the left.
+              </p>
+              {review.projectType && (
+                <div className="project-type-info">
+                  <strong>Project type:</strong> {review.projectType === 'both' ? 'Website and Logo' : review.projectType.charAt(0).toUpperCase() + review.projectType.slice(1)}
+                </div>
+              )}
+              <div className="scroll-pane review-scroll" tabIndex={0} aria-label="Review points">
+                <div className="review-list">
+                  {review.confirmed.length > 0 ? (
+                    <>
+                      <h3>Confirmed ({review.confirmed.length})</h3>
+                      {review.confirmed.map((p) => renderReviewPoint(p, 'confirmed', 'Confirmed'))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No confirmed requirements found yet.</div>
+                  )}
 
-                {review.unclear.length > 0 ? (
-                  <>
-                    <h3>Unclear ({review.unclear.length})</h3>
-                    {review.unclear.map((p) => renderReviewPoint(p, 'unclear', 'Unclear'))}
-                  </>
-                ) : (
-                  <div className="empty-state">No unclear wording found.</div>
-                )}
+                  {review.unclear.length > 0 ? (
+                    <>
+                      <h3>Unclear ({review.unclear.length})</h3>
+                      {review.unclear.map((p) => renderReviewPoint(p, 'unclear', 'Unclear'))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No unclear wording found.</div>
+                  )}
 
-                {review.missing.length > 0 ? (
-                  <>
-                    <h3>Missing ({review.missing.length})</h3>
-                    {review.missing.map((p) => renderReviewPoint(p, 'missing', 'Missing'))}
-                  </>
-                ) : (
-                  <div className="empty-state">No missing decisions found.</div>
-                )}
+                  {review.missing.length > 0 ? (
+                    <>
+                      <h3>Missing ({review.missing.length})</h3>
+                      {review.missing.map((p) => renderReviewPoint(p, 'missing', 'Missing'))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No missing decisions found.</div>
+                  )}
 
-                {scopeRisks.length > 0 ? (
-                  <>
-                    <h3>
-                      Scope risk ({scopeRiskLevel})
-                    </h3>
-                    {scopeRisks.map((r) => (
-                      <button
-                        key={r.id}
-                        className={`review-point scope-risk scope-${r.rating.toLowerCase()} ${activeHighlight === r.id ? 'selected' : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSelectScopeRisk(r);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
+                  {scopeRisks.length > 0 ? (
+                    <>
+                      <h3>
+                        Scope risk ({scopeRiskLevel})
+                      </h3>
+                      {scopeRisks.map((r) => (
+                        <button
+                          key={r.id}
+                          className={`review-point scope-risk scope-${r.rating.toLowerCase()} ${activeHighlight === r.id ? 'selected' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
                             handleSelectScopeRisk(r);
-                          }
-                        }}
-                        aria-pressed={activeHighlight === r.id}
-                        aria-label={`Scope risk ${r.rating}: ${r.label}`}
-                        type="button"
-                      >
-                        <span
-                          className={`tag-badge scope-${r.rating.toLowerCase()}`}
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleSelectScopeRisk(r);
+                            }
+                          }}
+                          aria-pressed={activeHighlight === r.id}
+                          aria-label={`Scope risk ${r.rating}: ${r.label}`}
+                          type="button"
                         >
-                          {r.rating}
-                        </span>
-                        <div className="review-content">
-                          <div className="review-label">{r.label}</div>
-                          <p className="review-quote">“{r.quote}”</p>
-                        </div>
-                      </button>
-                    ))}
-                  </>
-                ) : (
-                  <div className="empty-state">No scope risks identified.</div>
-                )}
+                          <span
+                            className={`tag-badge scope-${r.rating.toLowerCase()}`}
+                          >
+                            {r.rating}
+                          </span>
+                          <div className="review-content">
+                            <div className="review-label">{r.label}</div>
+                            <p className="review-quote">“{r.quote}”</p>
+                          </div>
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No scope risks identified.</div>
+                  )}
 
-                {allPoints.length === 0 && scopeRisks.length === 0 && (
-                  <div className="empty-state">
-                    Paste a client request to begin the review.
-                  </div>
-                )}
+                  {allPoints.length === 0 && scopeRisks.length === 0 && (
+                    <div className="empty-state">
+                      Paste a client request to begin the review.
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          </section>
-        </div>
+            </section>
+          </div>
+        )}
 
         {/* Output panel: brief, checklist, questions */}
-        {inputText.trim() && (
+        {inputText.trim() && review.isClientRequest && (
           <section className="card output-panel">
             <h2>Draft output (editable)</h2>
 
