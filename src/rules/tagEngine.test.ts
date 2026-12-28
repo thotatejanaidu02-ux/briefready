@@ -218,6 +218,66 @@ describe('buildReview', () => {
     const revisionMissing = result.missing.find((p) => p.label === 'Revision rounds');
     expect(revisionMissing).toBeDefined();
   });
+
+  it('test 22: Logo request does NOT produce Platform question', () => {
+    const result = buildReview('Need a logo asap');
+    const platformMissing = result.missing.find((p) => p.label === 'Platform or technology');
+    expect(platformMissing).toBeUndefined();
+  });
+
+  it('test 23: Website request does NOT produce Platform question', () => {
+    const result = buildReview('I need a website for my shop');
+    const platformMissing = result.missing.find((p) => p.label === 'Platform or technology');
+    expect(platformMissing).toBeUndefined();
+  });
+
+  it('test 24: "by Friday" marks deadline as Confirmed', () => {
+    const result = buildReview('Build a website by Friday');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 25: "by Monday" marks deadline as Confirmed', () => {
+    const result = buildReview('I need a logo by Monday');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 26: "by 25 December" marks deadline as Confirmed', () => {
+    const result = buildReview('Build a website by 25 December');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 27: "before 5 Jan" marks deadline as Confirmed', () => {
+    const result = buildReview('I need a logo before 5 Jan');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 28: "within 2 weeks" marks deadline as Confirmed', () => {
+    const result = buildReview('Build a website within 2 weeks');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 29: "in 10 days" marks deadline as Confirmed', () => {
+    const result = buildReview('I need a logo in 10 days');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 30: Question with deadline by Friday does NOT have deadline in Missing', () => {
+    const result = buildReview('How much would a website cost? I need one by Friday.');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeUndefined();
+  });
+
+  it('test 31: "visit the site on Monday" does NOT mark deadline as Confirmed', () => {
+    const result = buildReview('I need a logo for my shop. We will visit the site on Monday.');
+    const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
+    expect(deadlineMissing).toBeDefined();
+  });
 });
 
 // --- Quote verification tests ---

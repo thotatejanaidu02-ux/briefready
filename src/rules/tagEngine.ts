@@ -235,6 +235,17 @@ function detectConfirmed(text: string): ReviewPoint[] {
     /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\b/gi,
     // 25/12/2026, 25-12-2026
     /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g,
+    // by Friday, by Monday, etc.
+    /\bby\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/gi,
+    // by 25 December, by Jan 20
+    /\bby\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    /\bby\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\b/gi,
+    // before 5 Jan
+    /\bbefore\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    // within 2 weeks, within 10 days
+    /\bwithin\s+\d+\s+(?:day|days|week|weeks|month|months)\b/gi,
+    // in 10 days, in 2 weeks
+    /\bin\s+\d+\s+(?:day|days|week|weeks|month|months)\b/gi,
   ];
 
   for (const pattern of datePatterns) {
@@ -465,8 +476,9 @@ export function buildReview(text: string): BuildReviewResult {
     if (d.id === 'features' && hasConfirmedFeature) continue;
     // Skip pages if a page limit is confirmed
     if (d.id === 'pages' && hasConfirmedPageLimit) continue;
-    // Logo requests do not produce pages or features questions
+    // Logo and website requests do not produce pages, features, or platform questions
     if (projectType === 'logo' && (d.id === 'pages' || d.id === 'features')) continue;
+    if ((projectType === 'website' || projectType === 'logo' || projectType === 'both') && d.id === 'platform') continue;
 
     missing.push({
       id: `missing-${d.id}`,
