@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildReview, verifyQuotes } from './tagEngine';
+import { buildReview, verifyQuotes, getQuestionStatus, ScopeRiskQuestion, ReviewPoint } from './tagEngine';
 
 describe('buildReview', () => {
   it('test 1: "I need a website for my bakery" -> website Confirmed', () => {
@@ -379,5 +379,79 @@ describe('verifyQuotes', () => {
     expect(result.some((p) => p.id === '1')).toBe(true);
     expect(result.some((p) => p.id === '2')).toBe(false);
     expect(result.some((p) => p.id === '3')).toBe(true);
+  });
+});
+
+// --- Question status tests ---
+
+describe('getQuestionStatus', () => {
+  const makeQuestion = (label: string, text: string): ScopeRiskQuestion => ({
+    id: 'q-1',
+    text,
+    importance: 'High',
+    source: 'missing',
+    label,
+  });
+
+  const makeConfirmedPoint = (id: string, label: string, quote: string): ReviewPoint => ({
+    id,
+    tag: 'confirmed' as const,
+    label,
+    quote,
+    highlightStart: 0,
+    highlightEnd: quote.length,
+    checklistItem: `${label} confirmed`,
+  });
+
+  it('Empty reply -> Empty', () => {
+    const q = makeQuestion('Budget or price range', 'What is your budget?');
+    const result = getQuestionStatus(q, '', []);
+    expect(result.status).toBe('Empty');
+  });
+
+  it('Any reply on a logo file-format question -> Answered', () => {
+    const q = makeQuestion('File formats', 'What file formats do you need?');
+    const result = getQuestionStatus(q, 'PNG and SVG', []);
+    expect(result.status).toBe('Answered');
+  });
+
+  it('Budget: original "Budget 20k", reply "35000" -> Conflicts', () => {
+    const q = makeQuestion('Budget or price range', 'What is your budget?');
+    const confirmed = [makeConfirmedPoint('confirmed-budget', 'Budget or price', '20k')];
+    const result = getQuestionStatus(q, '35000', confirmed);
+    expect(result.status).toBe('Conflicts');
+    expect(result.reason).toContain('20000');
+    expect(result.reason).toContain('35000');
+  });
+
+  it('Budget: original has no budget, reply "20k" -> Answered', () => {
+    const q = makeQuestion('Budget or price range', 'What is your budget?');
+    const result = getQuestionStatus(q, '20k', []);
+    expect(result.status).toBe('Answered');
+  });
+
+  it('Pages: original "10 pages", reply "5 pages" -> Conflicts', () => {
+    const q = makeQuestion('Number of pages or sections', 'How many pages?');
+    const confirmed = [makeConfirmedPoint('confirmed-page-limit', 'Page limit', '10 pages')];
+    const result = getQuestionStatus(q, '5 pages', confirmed);
+    expect(result.status).toBe('Conflicts');
+    expect(result.reason).toContain('10');
+    expect(result.reason).toContain('5');
+  });
+
+  it('Deadline: original "by Friday", reply "by Monday" -> Conflicts', () => {
+    const q = makeQuestion('Deadline or completion date', 'What is your deadline?');
+    const confirmed = [makeConfirmedPoint('confirmed-date', 'Date or deadline', 'by Friday')];
+    const result = getQuestionStatus(q, 'by Monday', confirmed);
+    expect(result.status).toBe('Conflicts');
+    expect(result.reason).toContain('by Friday');
+    expect(result.reason).toContain('by Monday');
+  });
+
+  it('Deadline: original "by Friday", reply "Friday is fine" -> Answered', () => {
+    const q = makeQuestion('Deadline or completion date', 'What is your deadline?');
+    const confirmed = [makeConfirmedPoint('confirmed-date', 'Date or deadline', 'by Friday')];
+    const result = getQuestionStatus(q, 'Friday is fine', confirmed);
+    expect(result.status).toBe('Answered');
   });
 });

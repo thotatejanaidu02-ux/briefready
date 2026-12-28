@@ -5,6 +5,7 @@ import {
   generateBrief,
   generateQuestions,
   generateCopyMessage,
+  getQuestionStatus,
 } from './rules/tagEngine';
 import { detectScopeRisks, ScopeRisk, getScopeRiskLevel } from './rules/scopeRisk';
 
@@ -18,6 +19,7 @@ function App(): JSX.Element {
   const [copyConfirmed, setCopyConfirmed] = useState<string | null>(null);
   const [copyMessageConfirmed, setCopyMessageConfirmed] = useState<string | null>(null);
   const [downloadConfirmed, setDownloadConfirmed] = useState(false);
+  const [replies, setReplies] = useState<Record<string, string>>({});
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const originalTextRef = useRef<HTMLDivElement>(null);
@@ -230,6 +232,14 @@ function App(): JSX.Element {
     setDownloadConfirmed(true);
     setTimeout(() => setDownloadConfirmed(false), 2000);
   }, [editedBrief]);
+
+  // Handle client reply text input for a question
+  const handleReplyChange = useCallback(
+    (questionId: string, text: string): void => {
+      setReplies((prev) => ({ ...prev, [questionId]: text }));
+    },
+    []
+  );
 
   // Active point info for missing-notice
   const activePoint = activeHighlight
@@ -599,28 +609,51 @@ function App(): JSX.Element {
               </p>
               <div className="question-list">
                 {questions.length > 0 ? (
-                  questions.map((q) => (
-                    <div key={q.id} className="question-item">
-                      <span className={`imp-badge imp-${q.importance.toLowerCase()}`}>
-                        {q.importance}
-                      </span>
-                      <p className="question-text">{q.text}</p>
-                      <button
-                        className="btn btn-outline"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleCopyQuestion(q.text);
-                        }}
-                        aria-label={
-                          copyMessageConfirmed === `q-${q.text}`
-                            ? 'Question copied'
-                            : `Copy question: ${q.text}`
-                        }
-                      >
-                        {copyMessageConfirmed === `q-${q.text}` ? '✓' : 'Copy'}
-                      </button>
-                    </div>
-                  ))
+                  questions.map((q) => {
+                    const reply = replies[q.id] || '';
+                    const status = getQuestionStatus(q, reply, review.confirmed);
+                    return (
+                      <div key={q.id} className="question-item">
+                        <span className={`imp-badge imp-${q.importance.toLowerCase()}`}>
+                          {q.importance}
+                        </span>
+                        <p className="question-text">{q.text}</p>
+                        <div className="answer-box">
+                          <input
+                            type="text"
+                            placeholder="Client's reply"
+                            value={reply}
+                            onChange={(e) =>
+                              handleReplyChange(q.id, e.target.value)}
+                            aria-label={`Reply to: ${q.text}`}
+                          />
+                          <span
+                            className={`status-badge status-${status.status}`}
+                            title={status.reason || ''}
+                          >
+                            {status.status === 'Conflicts'
+                              ? `Conflicts: ${status.reason}`
+                              : status.status.charAt(0).toUpperCase() +
+                                status.status.slice(1)}
+                          </span>
+                        </div>
+                        <button
+                          className="btn btn-outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCopyQuestion(q.text);
+                          }}
+                          aria-label={
+                            copyMessageConfirmed === `q-${q.text}`
+                              ? 'Question copied'
+                              : `Copy question: ${q.text}`
+                          }
+                        >
+                          {copyMessageConfirmed === `q-${q.text}` ? '✓' : 'Copy'}
+                        </button>
+                      </div>
+                    )
+                  })
                 ) : (
                   <div className="empty-state">No questions generated yet.</div>
                 )}

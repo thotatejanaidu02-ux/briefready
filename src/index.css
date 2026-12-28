@@ -732,6 +732,53 @@ footer {
   color: var(--color-primary);
 }
 
+/* Answer box for client question replies */
+.answer-box {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.answer-box input[type="text"] {
+  flex: 1;
+  padding: 6px 10px;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.answer-box input[type="text"]:focus {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+  border-color: var(--color-primary);
+}
+
+/* Status badge for answer status */
+.status-badge {
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-badge.status-empty {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.status-badge.status-answered {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status-badge.status-conflicts {
+  background: #fecaca;
+  color: #991b1b;
+}
+
 /* Focus visible polish */
 button:focus-visible,
 a:focus-visible,

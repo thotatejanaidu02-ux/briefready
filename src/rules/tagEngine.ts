@@ -26,6 +26,7 @@ export interface ScopeRiskQuestion {
   text: string;
   importance: 'High' | 'Medium' | 'Low';
   source: 'missing' | 'unclear' | 'scope';
+  label?: string;
 }
 
 export interface BuildReviewResult {
@@ -697,6 +698,7 @@ export function generateQuestions(
         text: p.question,
         importance: 'High',
         source: 'missing',
+        label: p.label,
       });
     }
   });
@@ -708,6 +710,7 @@ export function generateQuestions(
         text: p.question,
         importance: 'Medium',
         source: 'unclear',
+        label: p.label,
       });
     }
   });
@@ -719,6 +722,7 @@ export function generateQuestions(
         text: r.question,
         importance: r.rating,
         source: 'scope',
+        label: r.label,
       });
     });
   }
@@ -749,4 +753,180 @@ export function generateCopyMessage(questions: { text: string; importance: strin
   lines.push('Thanks!');
 
   return lines.join('\n');
+}
+
+/**
+ * Extract a budget amount from text. Handles currency symbols (₹, $, Rs, INR),
+ * the word "rupees", and "Xk" notation.
+ */
+export function extractBudgetAmount(text: string): number | null {
+  const patterns = [
+    /₹\s*(\d[\d,]*)/gi,
+    /Rs\.?\s*(\d[\d,]*)/gi,
+    /INR\s*(\d[\d,]*)/gi,
+    /\$\s*(\d[\d,]*)/gi,
+    /(\d[\d,]*)\s*rupees\b/gi,
+  ];
+  for (const pattern of patterns) {
+    const m = text.match(pattern);
+    if (m) {
+      const cleaned = m[0].replace(/[^0-9.,]/g, '');
+      const numPart = cleaned.replace(/[,.]/g, '');
+      const num = parseInt(numPart, 10);
+      if (!isNaN(num)) return num;
+    }
+  }
+  const kMatch = text.match(/(\d+)k\b/i);
+  if (kMatch) {
+    const n = parseInt(kMatch[1], 10);
+    if (!isNaN(n)) return n * 1000;
+  }
+  // Plain number (e.g. "35000")
+  const plainMatch = text.match(/^(\d[\d,]*)$/);
+  if (plainMatch) {
+    const cleaned = plainMatch[1].replace(/[,.]/g, '');
+    const num = parseInt(cleaned, 10);
+    if (!isNaN(num)) return num;
+  }
+  return null;
+}
+
+/**
+ * Extract a page count from text (e.g. "5 pages", "max 10 pages").
+ */
+export function extractPageCount(text: string): number | null {
+  const m = text.match(/(\d+)\s*pages?\b/i);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (!isNaN(n)) return n;
+  }
+  return null;
+}
+
+/**
+ * Extract a deadline mention from text (e.g. "by Friday", "25 December").
+ */
+export function extractDeadline(text: string): string | null {
+  const patterns = [
+    /\bby\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/gi,
+    /\bby\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    /\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g,
+  ];
+  for (const pattern of patterns) {
+    const m = text.match(pattern);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+export function getQuestionType(label: string): 'budget' | 'pages' | 'deadline' | 'other' {
+  const l = label.toLowerCase();
+  if (l.includes('budget') || l.includes('price')) return 'budget';
+  if (l.includes('page')) return 'pages';
+  if (l.includes('date') || l.includes('deadline')) return 'deadline';
+  return 'other';
+}
+
+export function getOriginalValueForType(
+  type: 'budget' | 'pages' | 'deadline',
+  confirmedPoints: ReviewPoint[]
+): string | number | null {
+  if (type === 'budget') {
+    const p = confirmedPoints.find((cp) => cp.id === 'confirmed-budget');
+    if (p) {
+      const amount = extractBudgetAmount(p.quote);
+      if (amount !== null) return amount;
+    }
+    return null;
+  }
+  if (type === 'pages') {
+    const p = confirmedPoints.find((cp) => cp.id === 'confirmed-page-limit');
+    if (p) {
+      const count = extractPageCount(p.quote);
+      if (count !== null) return count;
+    }
+    return null;
+  }
+  if (type === 'deadline') {
+    const p = confirmedPoints.find((cp) => cp.id === 'confirmed-date');
+    if (p) {
+      return p.quote;
+    }
+    return null;
+  }
+  return null;
+}
+
+export function getReplyValueForType(
+  type: 'budget' | 'pages' | 'deadline',
+  reply: string
+): string | number | null {
+  if (type === 'budget') {
+    return extractBudgetAmount(reply);
+  }
+  if (type === 'pages') {
+    return extractPageCount(reply);
+  }
+  if (type === 'deadline') {
+    return extractDeadline(reply);
+  }
+  return null;
+}
+
+export function valuesDiffer(
+  type: 'budget' | 'pages' | 'deadline',
+  original: string | number,
+  reply: string | number
+): boolean {
+  if (type === 'budget' || type === 'pages') {
+    const o = typeof original === 'number' ? original : extractBudgetAmount(String(original));
+    const r = typeof reply === 'number' ? reply : extractBudgetAmount(String(reply));
+    if (o !== null && r !== null) return o !== r;
+    return false;
+  }
+  if (type === 'deadline') {
+    return String(original).toLowerCase().trim() !== String(reply).toLowerCase().trim();
+  }
+  return false;
+}
+
+export interface QuestionStatus {
+  status: 'Empty' | 'Answered' | 'Conflicts';
+  reason?: string;
+}
+
+export function getQuestionStatus(
+  question: ScopeRiskQuestion,
+  reply: string,
+  confirmedPoints: ReviewPoint[]
+): QuestionStatus {
+  const trimmedReply = reply.trim();
+  if (!trimmedReply) {
+    return { status: 'Empty' };
+  }
+
+  const questionType = getQuestionType(question.label || '');
+  if (questionType === 'other') {
+    return { status: 'Answered' };
+  }
+
+  const originalValue = getOriginalValueForType(questionType, confirmedPoints);
+  if (!originalValue) {
+    return { status: 'Answered' };
+  }
+
+  const replyValue = getReplyValueForType(questionType, trimmedReply);
+  if (!replyValue) {
+    return { status: 'Answered' };
+  }
+
+  if (valuesDiffer(questionType, originalValue, replyValue)) {
+    return {
+      status: 'Conflicts',
+      reason: `Original says "${originalValue}", reply says "${replyValue}"`,
+    };
+  }
+
+  return { status: 'Answered' };
 }
