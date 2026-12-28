@@ -677,7 +677,7 @@ function App(): JSX.Element {
 
       <footer>
         <p>
-          <strong>BriefReady</strong> &middot; Team Gurada &middot; CodeWarriors India 2026 &mdash; Round 2
+          <strong>BriefReady</strong> &middot; Team Gurada &middot; CodeWarriors India 2026 &mdash; Round 3
         </p>
       </footer>
     </main>
