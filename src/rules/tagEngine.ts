@@ -481,25 +481,10 @@ export function buildReview(text: string): BuildReviewResult {
   }
 
   // Add type-specific missing decisions
-  if (projectType === 'logo') {
+  if (projectType === 'logo' || projectType === 'both') {
     const logoQuestions = getTypeSpecificQuestions('logo');
     logoQuestions.forEach((q, i) => {
-      missing.push({
-        id: `missing-logo-${i}`,
-        tag: 'missing',
-        label: q.label,
-        quote: 'not stated',
-        question: q.question,
-        highlightStart: -1,
-        highlightEnd: -1,
-        checklistItem: q.checklistItem,
-      });
-    });
-  } else if (projectType === 'both') {
-    // For "both", add logo-specific questions not already covered
-    // by existing missing decisions (budget, deadline already present)
-    const logoQuestions = getTypeSpecificQuestions('logo');
-    logoQuestions.forEach((q, i) => {
+      // Skip Budget and Deadline - already covered by existing missingDecisions
       if (q.label === 'Budget' || q.label === 'Deadline') return;
       missing.push({
         id: `missing-logo-${i}`,
