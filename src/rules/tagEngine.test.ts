@@ -278,6 +278,42 @@ describe('buildReview', () => {
     const deadlineMissing = result.missing.find((p) => p.id === 'missing-deadline');
     expect(deadlineMissing).toBeDefined();
   });
+
+  it('test 32: Price question without amount -> Budget IS in Missing', () => {
+    const result = buildReview('How much would a website cost? I need one by Friday.');
+    const budgetMissing = result.missing.find((p) => p.id === 'missing-budget');
+    expect(budgetMissing).toBeDefined();
+  });
+
+  it('test 33: "What would a logo cost?" -> Budget IS in Missing', () => {
+    const result = buildReview('What would a logo cost?');
+    const budgetMissing = result.missing.find((p) => p.id === 'missing-budget');
+    expect(budgetMissing).toBeDefined();
+  });
+
+  it('test 34: "I need a website. Budget 20k." -> Budget is NOT in Missing', () => {
+    const result = buildReview('I need a website. Budget 20k.');
+    const budgetMissing = result.missing.find((p) => p.id === 'missing-budget');
+    expect(budgetMissing).toBeUndefined();
+    const budgetConfirmed = result.confirmed.find((p) => p.id === 'confirmed-budget');
+    expect(budgetConfirmed).toBeDefined();
+  });
+
+  it('test 35: "My budget is around 15000 rupees." -> Budget is NOT in Missing', () => {
+    const result = buildReview('My budget is around 15000 rupees.');
+    const budgetMissing = result.missing.find((p) => p.id === 'missing-budget');
+    expect(budgetMissing).toBeUndefined();
+    const budgetConfirmed = result.confirmed.find((p) => p.id === 'confirmed-budget');
+    expect(budgetConfirmed).toBeDefined();
+  });
+
+  it('test 36: Price question + amount stated -> Budget is NOT in Missing', () => {
+    const result = buildReview('How much would a website cost? Budget 20k.');
+    const budgetMissing = result.missing.find((p) => p.id === 'missing-budget');
+    expect(budgetMissing).toBeUndefined();
+    const budgetConfirmed = result.confirmed.find((p) => p.id === 'confirmed-budget');
+    expect(budgetConfirmed).toBeDefined();
+  });
 });
 
 // --- Quote verification tests ---

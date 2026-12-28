@@ -188,6 +188,8 @@ function detectConfirmed(text: string): ReviewPoint[] {
     /INR\s*\d[\d,]*(\.\d+)?/gi,
     // $500
     /\$\s*\d[\d,]*(\.\d+)?/gi,
+    // 15000 rupees
+    /\d[\d,]*\s*rupees\b/gi,
     // "15k" near budget/cost/price
     /(budget|cost|price).{0,30}?\d+k/gi,
     /\d+k.{0,30}?(budget|cost|price)/gi,
@@ -197,7 +199,7 @@ function detectConfirmed(text: string): ReviewPoint[] {
     const matches = findAllMatches(text, pattern);
     for (const m of matches) {
       // Only treat as budget if it's near a budget/cost/price word, or is a currency symbol amount
-      const isCurrency = /^[₹$]/.test(m.match) || /^Rs\.?\s/.test(m.match) || /^INR\s/.test(m.match);
+      const isCurrency = /^[₹$]/.test(m.match) || /^Rs\.?\s/.test(m.match) || /^INR\s/.test(m.match) || /rupees\b/i.test(m.match);
       const hasBudgetWord = /budget|cost|price/i.test(m.match);
 
       if (!isCurrency && !hasBudgetWord) continue;
@@ -470,7 +472,7 @@ export function buildReview(text: string): BuildReviewResult {
   for (const d of missingDecisions) {
     // Skip deadline if a date is confirmed
     if (d.id === 'deadline' && hasConfirmedDate) continue;
-    // Skip budget if a budget is confirmed
+    // Skip budget if a budget is confirmed (amount stated, not just keyword)
     if (d.id === 'budget' && hasConfirmedBudget) continue;
     // Skip features if contact form or login is confirmed
     if (d.id === 'features' && hasConfirmedFeature) continue;
@@ -489,6 +491,23 @@ export function buildReview(text: string): BuildReviewResult {
       highlightStart: -1,
       highlightEnd: -1,
       checklistItem: d.checklistItem,
+    });
+  }
+
+  // Budget is confirmed only when an amount is stated (e.g. "budget 20k", "$500").
+  // A price question like "how much would it cost?" does NOT confirm budget.
+  // findMissingDecisions may filter out budget just because the word "cost"/"budget" appears;
+  // restore it to missing when no amount was confirmed.
+  if (!hasConfirmedBudget && !missing.some((p) => p.id === 'missing-budget')) {
+    missing.push({
+      id: 'missing-budget',
+      tag: 'missing',
+      label: 'Budget or price range',
+      quote: 'not stated',
+      question: 'What is your budget?',
+      highlightStart: -1,
+      highlightEnd: -1,
+      checklistItem: 'Budget discussed',
     });
   }
 
