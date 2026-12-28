@@ -159,7 +159,29 @@ describe('buildReview', () => {
     expect(result.missing.find((p) => p.id === 'missing-features')).toBeDefined();
   });
 
-  it('test 15: Logo request does NOT produce a pages question', () => {
+  it('test 15: Mixed website+logo request produces both checklists', () => {
+    const result = buildReview('I need a website and a logo. Budget 20k.');
+    expect(result.projectType).toBe('both');
+    const missingLabels = result.missing.map((m) => m.label);
+    // Website checklist items present
+    expect(missingLabels).toContain('Number of pages or sections');
+    expect(missingLabels).toContain('Features or functionality');
+    expect(missingLabels).toContain('Content provider (text and images)');
+    expect(missingLabels).toContain('Deadline or completion date');
+    // Logo checklist items present
+    expect(missingLabels).toContain('File formats');
+    expect(missingLabels).toContain('Number of concepts');
+    expect(missingLabels).toContain('Revision rounds');
+    // Budget appears at most once (0 if confirmed, 1 if not)
+    const budgetCount = missingLabels.filter((l) => l === 'Budget').length;
+    expect(budgetCount).toBeLessThanOrEqual(1);
+    // Confirmed items
+    expect(result.confirmed.find((p) => p.quote === 'website')).toBeDefined();
+    expect(result.confirmed.find((p) => p.quote === 'logo')).toBeDefined();
+    expect(result.confirmed.find((p) => p.id === 'confirmed-budget')).toBeDefined();
+  });
+
+  it('test 16: Logo request does NOT produce a pages question', () => {
     const result = buildReview('I need a logo for my bakery');
     const pagesMissing = result.missing.find((p) => p.id === 'missing-pages');
     expect(pagesMissing).toBeUndefined();
@@ -167,31 +189,31 @@ describe('buildReview', () => {
     expect(featuresMissing).toBeUndefined();
   });
 
-  it('test 16: Website request produces pages question', () => {
+  it('test 17: Website request produces pages question', () => {
     const result = buildReview('I need a website for my business');
     const pagesMissing = result.missing.find((p) => p.id === 'missing-pages');
     expect(pagesMissing).toBeDefined();
   });
 
-  it('test 17: Website request does NOT produce file formats question', () => {
+  it('test 18: Website request does NOT produce file formats question', () => {
     const result = buildReview('I need a website for my business');
     const fileFormatsMissing = result.missing.find((p) => p.label === 'File formats');
     expect(fileFormatsMissing).toBeUndefined();
   });
 
-  it('test 18: Logo request produces file formats question', () => {
+  it('test 19: Logo request produces file formats question', () => {
     const result = buildReview('I need a logo for my shop');
     const fileFormatsMissing = result.missing.find((p) => p.label === 'File formats');
     expect(fileFormatsMissing).toBeDefined();
   });
 
-  it('test 19: Logo request produces number of concepts question', () => {
+  it('test 20: Logo request produces number of concepts question', () => {
     const result = buildReview('I need a logo for my shop');
     const conceptsMissing = result.missing.find((p) => p.label === 'Number of concepts');
     expect(conceptsMissing).toBeDefined();
   });
 
-  it('test 20: Logo request produces revision rounds question', () => {
+  it('test 21: Logo request produces revision rounds question', () => {
     const result = buildReview('I need a logo for my shop');
     const revisionMissing = result.missing.find((p) => p.label === 'Revision rounds');
     expect(revisionMissing).toBeDefined();

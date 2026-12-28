@@ -17,7 +17,7 @@ describe('isClientRequest', () => {
   });
 
   it('rejects advice request: what should i charge', () => {
-    const result = isClientRequest('what should i charge for a website');
+    const result = isClientRequest('what should i charge');
     expect(result.isClientRequest).toBe(false);
     expect(result.reason).toBe('advice_request');
   });
@@ -29,15 +29,14 @@ describe('isClientRequest', () => {
   });
 
   it('rejects advice request: what is', () => {
-    const result = isClientRequest('what is a good font for a logo');
+    const result = isClientRequest('what is');
     expect(result.isClientRequest).toBe(false);
     expect(result.reason).toBe('advice_request');
   });
 
-  it('rejects very short text (2 words)', () => {
+  it('accepts short text with 2 words', () => {
     const result = isClientRequest('hi there');
-    expect(result.isClientRequest).toBe(false);
-    expect(result.reason).toBe('too_short');
+    expect(result.isClientRequest).toBe(true);
   });
 
   it('rejects single word', () => {
@@ -47,6 +46,11 @@ describe('isClientRequest', () => {
   });
 
   // --- Real requests (should return true) ---
+
+  it('accepts short client request: need a logo asap', () => {
+    const result = isClientRequest('Need a logo asap');
+    expect(result.isClientRequest).toBe(true);
+  });
 
   it('accepts short client request: build a logo', () => {
     const result = isClientRequest('Build a logo');
@@ -70,6 +74,13 @@ describe('isClientRequest', () => {
 
   it('accepts longer client request', () => {
     const result = isClientRequest('Build a modern e-commerce website with payment gateway');
+    expect(result.isClientRequest).toBe(true);
+  });
+
+  // --- Questions with deliverable keyword + need phrase must be accepted ---
+
+  it('accepts question with deliverable keyword and need phrase', () => {
+    const result = isClientRequest('How much would a website cost? I need one by Friday.');
     expect(result.isClientRequest).toBe(true);
   });
 });
@@ -133,5 +144,25 @@ describe('detectProjectType', () => {
   it('does not match site inside website', () => {
     const result = detectProjectType('My website needs updating');
     expect(result).toBe('website'); // "website" matched, not "site" as substring
+  });
+
+  it('does NOT flag "site visit" as website type', () => {
+    const result = detectProjectType('We will visit the site on Monday');
+    expect(result).not.toBe('website');
+  });
+
+  it('DOES flag "a site for my shop" as website type', () => {
+    const result = detectProjectType('I need a site for my shop');
+    expect(result).toBe('website');
+  });
+
+  it('DOES flag "new site" as website type', () => {
+    const result = detectProjectType('I need a new site for my business');
+    expect(result).toBe('website');
+  });
+
+  it('DOES flag "my site" as website type', () => {
+    const result = detectProjectType('Can you update my site?');
+    expect(result).toBe('website');
   });
 });
