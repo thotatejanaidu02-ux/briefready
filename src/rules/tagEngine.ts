@@ -338,6 +338,42 @@ function detectUnclear(text: string): ReviewPoint[] {
 }
 
 /**
+ * Normalize a string for quote comparison: lowercase and collapse whitespace.
+ */
+function normalizeForQuote(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Verify that each point's quoted phrase appears exactly (case-insensitive,
+ * whitespace-normalized) in the original text. Points whose quotes are not
+ * found in the original are dropped. Missing points (quote === 'not stated')
+ * are always kept since they represent decisions never made.
+ */
+export function verifyQuotes(
+  original: string,
+  points: ReviewPoint[]
+): ReviewPoint[] {
+  const normalizedOriginal = normalizeForQuote(original);
+
+  return points.filter((p) => {
+    // Missing points have no quote from the original — always keep.
+    if (p.quote === 'not stated') {
+      return true;
+    }
+    // Empty quotes are dropped.
+    if (!p.quote.trim()) {
+      return false;
+    }
+    const normalizedQuote = normalizeForQuote(p.quote);
+    if (!normalizedQuote) {
+      return false;
+    }
+    return normalizedOriginal.includes(normalizedQuote);
+  });
+}
+
+/**
  * Build the full review from the input text.
  */
 export function buildReview(text: string): {
@@ -353,6 +389,10 @@ export function buildReview(text: string): {
   let confirmed = detectConfirmed(trimmed);
   let unclear = detectUnclear(trimmed);
   const missingDecisions = findMissingDecisions(trimmed);
+
+  // Quote verification: drop any point whose quoted text is not in the original.
+  confirmed = verifyQuotes(trimmed, confirmed);
+  unclear = verifyQuotes(trimmed, unclear);
 
   // Conflict detection: if different deliverables are offered as alternatives
   // or disagreements, tag them Unclear instead of Confirmed.

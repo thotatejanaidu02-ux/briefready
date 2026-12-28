@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildReview } from './tagEngine';
+import { buildReview, verifyQuotes } from './tagEngine';
 
 describe('buildReview', () => {
   it('test 1: "I need a website for my bakery" -> website Confirmed', () => {
@@ -157,5 +157,71 @@ describe('buildReview', () => {
     const website = result.confirmed.find((p) => p.quote === 'website');
     expect(website).toBeDefined();
     expect(result.missing.find((p) => p.id === 'missing-features')).toBeDefined();
+  });
+});
+
+// --- Quote verification tests ---
+
+describe('verifyQuotes', () => {
+  it('keeps a valid quote that appears in the original text', () => {
+    const points = [
+      { id: '1', tag: 'confirmed' as const, label: 'Website', quote: 'website', highlightStart: 0, highlightEnd: 7, checklistItem: 'x' },
+    ];
+    const result = verifyQuotes('I need a website for my bakery', points);
+    expect(result.length).toBe(1);
+    expect(result[0].quote).toBe('website');
+  });
+
+  it('drops a made-up quote not found in the original text', () => {
+    const points = [
+      { id: '1', tag: 'confirmed' as const, label: 'Website', quote: 'mobile app', highlightStart: 0, highlightEnd: 8, checklistItem: 'x' },
+    ];
+    const result = verifyQuotes('I need a website for my bakery', points);
+    expect(result.length).toBe(0);
+  });
+
+  it('keeps a quote with different capitalization', () => {
+    const points = [
+      { id: '1', tag: 'confirmed' as const, label: 'Website', quote: 'WEBSITE', highlightStart: 0, highlightEnd: 7, checklistItem: 'x' },
+    ];
+    const result = verifyQuotes('I need a website for my bakery', points);
+    expect(result.length).toBe(1);
+  });
+
+  it('keeps a quote with different spacing', () => {
+    const points = [
+      { id: '1', tag: 'confirmed' as const, label: 'Website', quote: '  website  ', highlightStart: 0, highlightEnd: 7, checklistItem: 'x' },
+    ];
+    const result = verifyQuotes('I need a website for my bakery', points);
+    expect(result.length).toBe(1);
+  });
+
+  it('drops an empty quote', () => {
+    const points = [
+      { id: '1', tag: 'confirmed' as const, label: 'Website', quote: '   ', highlightStart: 0, highlightEnd: 0, checklistItem: 'x' },
+    ];
+    const result = verifyQuotes('I need a website for my bakery', points);
+    expect(result.length).toBe(0);
+  });
+
+  it('keeps missing points with quote "not stated"', () => {
+    const points = [
+      { id: '1', tag: 'missing' as const, label: 'Deadline', quote: 'not stated', highlightStart: -1, highlightEnd: -1, checklistItem: 'x' },
+    ];
+    const result = verifyQuotes('I need a website', points);
+    expect(result.length).toBe(1);
+  });
+
+  it('drops multiple points with invalid quotes but keeps valid ones', () => {
+    const points = [
+      { id: '1', tag: 'confirmed' as const, label: 'Website', quote: 'website', highlightStart: 0, highlightEnd: 7, checklistItem: 'x' },
+      { id: '2', tag: 'confirmed' as const, label: 'App', quote: 'mobile app', highlightStart: 0, highlightEnd: 8, checklistItem: 'y' },
+      { id: '3', tag: 'unclear' as const, label: 'Modern', quote: 'modern', highlightStart: 0, highlightEnd: 6, question: 'What does modern mean?' },
+    ];
+    const result = verifyQuotes('I need a website with a modern design', points);
+    expect(result.length).toBe(2);
+    expect(result.some((p) => p.id === '1')).toBe(true);
+    expect(result.some((p) => p.id === '2')).toBe(false);
+    expect(result.some((p) => p.id === '3')).toBe(true);
   });
 });

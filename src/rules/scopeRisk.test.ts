@@ -199,6 +199,161 @@ describe('detectScopeRisks', () => {
     expect(labels).toContain('Minimising language');
     expect(labels).toContain('Simple vs big scope');
   });
+
+  // --- 10 more realistic client messages that should trigger signals ---
+
+  it('test 26: contradictory budgets in rupees and dollars', () => {
+    const result = detectScopeRisks(
+      'My budget is ₹15,000 but I can also pay $200 if needed.'
+    );
+    const risks = result.filter((r) => r.label === 'Contradictory budgets');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('High'));
+    risks.forEach((r) => expect(r.start).toBeGreaterThanOrEqual(0));
+    risks.forEach((r) => expect(r.end).toBeGreaterThan(r.start));
+    risks.forEach((r) => {
+      const quoteInOriginal = 'My budget is ₹15,000 but I can also pay $200 if needed.'
+        .toLowerCase()
+        .includes(r.quote.toLowerCase());
+      expect(quoteInOriginal).toBe(true);
+    });
+  });
+
+  it('test 27: contradictory dates with different formats', () => {
+    const result = detectScopeRisks(
+      'I need it by 25 December 2026 or by 20 Jan at the latest.'
+    );
+    const risks = result.filter((r) => r.label === 'Contradictory dates');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('High'));
+  });
+
+  it('test 28: contradictory page counts max vs up to', () => {
+    const result = detectScopeRisks(
+      'Max 10 pages for the main site, up to 15 pages including blog.'
+    );
+    const risks = result.filter((r) => r.label === 'Contradictory page counts');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('High'));
+  });
+
+  it('test 29: simple vs big with full keyword', () => {
+    const result = detectScopeRisks(
+      'I want a simple but complete e-commerce site with catalog, cart, checkout, user accounts, order tracking, and admin panel.'
+    );
+    const risks = result.filter((r) => r.label === 'Simple vs big scope');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('High'));
+  });
+
+  it('test 30: unlimited revisions with satisfied phrasing', () => {
+    const result = detectScopeRisks(
+      'I need unlimited revisions until I am satisfied with the design.'
+    );
+    const risks = result.filter((r) => r.label === 'Unlimited revisions');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('High'));
+  });
+
+  it('test 31: open-ended scope with etc and anything else', () => {
+    const result = detectScopeRisks(
+      'Features include login, search, profile, settings, etc. and anything else you recommend.'
+    );
+    const risks = result.filter((r) => r.label === 'Open-ended scope');
+    expect(risks.length).toBeGreaterThanOrEqual(2);
+    risks.forEach((r) => expect(r.rating).toBe('Medium'));
+  });
+
+  it('test 32: big-product comparison with similar to Netflix', () => {
+    const result = detectScopeRisks(
+      'I want a video platform similar to Netflix with user profiles and streaming.'
+    );
+    const risks = result.filter((r) => r.label === 'Big-product comparison');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('Medium'));
+  });
+
+  it('test 33: minimising language with only a quick feature', () => {
+    const result = detectScopeRisks(
+      'It is only a quick feature to add a contact form to the existing site.'
+    );
+    const risks = result.filter((r) => r.label === 'Minimising language');
+    expect(risks.length).toBeGreaterThan(0);
+    risks.forEach((r) => expect(r.rating).toBe('Low'));
+  });
+
+  it('test 34: multiple risk types in one message', () => {
+    const result = detectScopeRisks(
+      'Build a simple website like Amazon with login, cart, payment, checkout, dashboard, and unlimited changes. Budget ₹10,000 or $500.'
+    );
+    const labels = result.map((r) => r.label);
+    expect(labels).toContain('Simple vs big scope');
+    expect(labels).toContain('Big-product comparison');
+    expect(labels).toContain('Unlimited revisions');
+    expect(labels).toContain('Contradictory budgets');
+  });
+
+  it('test 35: every risk shows its exact quoted words from original', () => {
+    const result = detectScopeRisks(
+      'I need unlimited changes to the design. Budget is Rs 10,000.'
+    );
+    result.forEach((r) => {
+      expect(r.quote.length).toBeGreaterThan(0);
+      const normalizedOriginal = 'I need unlimited changes to the design. Budget is Rs 10,000.'
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+      const normalizedQuote = r.quote.toLowerCase().replace(/\s+/g, ' ').trim();
+      expect(normalizedOriginal.includes(normalizedQuote)).toBe(true);
+    });
+  });
+
+  it('test 36: every risk has valid start and end positions', () => {
+    const result = detectScopeRisks(
+      'I need unlimited changes to the design.'
+    );
+    result.forEach((r) => {
+      expect(r.start).toBeGreaterThanOrEqual(0);
+      expect(r.end).toBeGreaterThan(r.start);
+      expect(r.end).toBeLessThanOrEqual('I need unlimited changes to the design.'.length);
+    });
+  });
+
+  // --- 5 messages that should NOT trigger signals ---
+
+  it('test 37: "I shop on Amazon" does NOT trigger big-product comparison', () => {
+    const result = detectScopeRisks('I shop on Amazon regularly for groceries.');
+    const risks = result.filter((r) => r.label === 'Big-product comparison');
+    expect(risks.length).toBe(0);
+  });
+
+  it('test 38: simple clear request triggers no risks', () => {
+    const result = detectScopeRisks('I need a logo for my bakery.');
+    expect(result.length).toBe(0);
+  });
+
+  it('test 39: negated unlimited revisions does NOT trigger', () => {
+    const result = detectScopeRisks('No unlimited revisions needed, just 2 rounds.');
+    const risks = result.filter((r) => r.label === 'Unlimited revisions');
+    expect(risks.length).toBe(0);
+  });
+
+  it('test 40: single budget amount does NOT trigger contradiction', () => {
+    const result = detectScopeRisks('My budget is exactly $500 for this project.');
+    const risks = result.filter((r) => r.label === 'Contradictory budgets');
+    expect(risks.length).toBe(0);
+  });
+
+  it('test 41: empty input triggers no risks', () => {
+    const result = detectScopeRisks('');
+    expect(result.length).toBe(0);
+  });
+
+  it('test 42: short non-client request triggers no scope risks', () => {
+    const result = detectScopeRisks('give me tips to become a freelancer');
+    const risks = result.filter((r) => r.label === 'Big-product comparison');
+    expect(risks.length).toBe(0);
+  });
 });
 
 describe('getScopeRiskLevel', () => {
