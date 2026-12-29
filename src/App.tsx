@@ -394,6 +394,7 @@ function App(): JSX.Element {
               onClick={handleClear}
               disabled={!inputText.trim()}
               aria-label="Clear and start again"
+              type="button"
             >
               Clear and start again
             </button>
@@ -522,35 +523,47 @@ function App(): JSX.Element {
             <div className="btn-group">
               <button
                 className="btn btn-primary"
-                onClick={handleCopyBrief}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleCopyBrief();
+                }}
                 disabled={!briefDraft.trim()}
                 aria-label={
                   copyConfirmed === 'brief'
                     ? 'Brief copied to clipboard'
                     : 'Copy draft brief to clipboard'
                 }
+                type="button"
               >
                 {copyConfirmed === 'brief' ? '✓ Copied!' : 'Copy brief'}
               </button>
               <button
                 className="btn btn-secondary"
-                onClick={handleCopyChecklist}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleCopyChecklist();
+                }}
                 disabled={review.confirmed.length === 0}
                 aria-label={
                   copyConfirmed === 'checklist'
                     ? 'Checklist copied to clipboard'
                     : 'Copy checklist to clipboard'
                 }
+                type="button"
               >
                 {copyConfirmed === 'checklist' ? '✓ Copied!' : 'Copy checklist'}
               </button>
               <button
                 className="btn btn-secondary download-btn"
-                onClick={handleDownloadBrief}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleDownloadBrief();
+                }}
                 disabled={!briefDraft.trim()}
                 aria-label={
                   downloadConfirmed ? 'Brief downloaded' : 'Download brief as text file'
                 }
+                type="button"
               >
                 {downloadConfirmed ? '✓ Downloaded!' : 'Download brief (.txt)'}
               </button>
@@ -640,6 +653,7 @@ function App(): JSX.Element {
                         <button
                           className="btn btn-outline"
                           onClick={(e) => {
+                            e.preventDefault();
                             e.stopPropagation();
                             handleCopyQuestion(q.text);
                           }}
@@ -648,6 +662,7 @@ function App(): JSX.Element {
                               ? 'Question copied'
                               : `Copy question: ${q.text}`
                           }
+                          type="button"
                         >
                           {copyMessageConfirmed === `q-${q.text}` ? '✓' : 'Copy'}
                         </button>
@@ -660,13 +675,17 @@ function App(): JSX.Element {
               </div>
               <button
                 className="btn btn-primary"
-                onClick={handleCopyQuestions}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleCopyQuestions();
+                }}
                 disabled={questions.length === 0}
                 aria-label={
                   copyMessageConfirmed === 'questions'
                     ? 'All questions copied as message'
                     : 'Copy all questions as a client message'
                 }
+                type="button"
               >
                 {copyMessageConfirmed === 'questions' ? '✓ Message copied!' : 'Copy as message'}
               </button>
