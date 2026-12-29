@@ -30,7 +30,7 @@ Deploy the `dist/` folder to Vercel, Netlify, or GitHub Pages.
 
 ## Tests
 
-`npm run test` (Vitest)
+127 tests with Vitest. Browser testing not yet completed.
 
 ## User feedback
 
@@ -45,6 +45,8 @@ I shared the live link with 3 people and asked for honest feedback. These are su
 ## Live demo
 
 https://briefready-pied-sigma.vercel.app/
+
+GitHub: https://github.com/thotatejanaidu-ux/briefready
 
 ## Tools and AI used
 
@@ -64,9 +66,20 @@ I am the only member of Team Gurada. I decided what the tool does, wrote the pro
 - Vitest: to test the rules
 - Vercel: free hosting with HTTPS
 
+## Round 3 features
+
+* Scope-risk detection: flags contradictory budgets, dates, and page counts, unlimited revisions, open-ended scope, and minimising language, with the client's exact words quoted
+* Quote verification: every quoted phrase must appear in the original text, or the point is dropped
+* Project types: website and logo checklists, with type-specific missing questions
+* Client-request check: rejects obvious advice or general questions and asks for a real client message
+* Answer status: per-question answer boxes marked Empty, Answered, or Conflicts (budget, pages, and deadline only)
+
 ## Limitations
 
-- English only
-- Works on fixed rules, so unusual wording can be missed
-- Does not check whether the input is really a client request
-- Always read the original request as well
+* English only
+* Works on fixed rules, so unusual wording can be missed
+* Only two project types are detected: website and logo
+* The client-request check is basic. It catches obvious advice or general questions, but can miss some cases or wrongly reject a short request
+* Scope-risk detection flags possible disputes; it does not decide who is right
+* Keyword context matters: "like Amazon" is flagged, while "I shop on Amazon" is not, but the rule can still get some cases wrong
+* Always read the original request as well
