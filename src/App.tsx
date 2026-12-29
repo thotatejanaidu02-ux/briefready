@@ -5,7 +5,10 @@ import {
   generateBrief,
   generateQuestions,
   generateCopyMessage,
+  getQuestionStatus,
 } from './rules/tagEngine';
+import { detectScopeRisks, ScopeRisk, getScopeRiskLevel } from './rules/scopeRisk';
+
 
 const COLOR_TEXT_MUTED = '#475569';
 
@@ -16,6 +19,7 @@ function App(): JSX.Element {
   const [copyConfirmed, setCopyConfirmed] = useState<string | null>(null);
   const [copyMessageConfirmed, setCopyMessageConfirmed] = useState<string | null>(null);
   const [downloadConfirmed, setDownloadConfirmed] = useState(false);
+  const [replies, setReplies] = useState<Record<string, string>>({});
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const originalTextRef = useRef<HTMLDivElement>(null);
@@ -29,12 +33,24 @@ function App(): JSX.Element {
     ...review.missing,
   ];
 
-  const questions = generateQuestions(review.unclear, review.missing);
+  // Scope-risk detection
+  const scopeRisks: ScopeRisk[] = detectScopeRisks(inputText);
+  const scopeRiskLevel = getScopeRiskLevel(scopeRisks);
+
+  // Combined highlightable items (review points + scope risks)
+  const allHighlightables: Array<{ id: string; highlightStart: number; highlightEnd: number; tag: string }> = [
+    ...allPoints.map((p) => ({ id: p.id, highlightStart: p.highlightStart, highlightEnd: p.highlightEnd, tag: p.tag })),
+    ...scopeRisks.map((r) => ({ id: r.id, highlightStart: r.start, highlightEnd: r.end, tag: 'scope' as const })),
+  ];
+
+  const questions = generateQuestions(review.unclear, review.missing, scopeRisks);
   const briefDraft = generateBrief(
     review.confirmed,
     review.unclear,
     review.missing,
-    inputText
+    inputText,
+    scopeRisks,
+    review.projectType
   );
 
   // Initialize editedBrief when the draft changes
@@ -122,13 +138,18 @@ function App(): JSX.Element {
     setActiveHighlight((prev) => (prev === point.id ? null : point.id));
   };
 
+  // Click a scope risk -> highlight its words in original text
+  const handleSelectScopeRisk = (risk: ScopeRisk): void => {
+    setActiveHighlight((prev) => (prev === risk.id ? null : risk.id));
+  };
+
   // Check if a character position falls within an active highlight range
-  const getCharHighlight = (index: number): { tag: ReviewPoint['tag']; id: string } | null => {
+  const getCharHighlight = (index: number): { tag: string; id: string } | null => {
     if (!activeHighlight) return null;
-    const point = allPoints.find((p) => p.id === activeHighlight);
-    if (!point) return null;
-    if (index >= point.highlightStart && index < point.highlightEnd) {
-      return { tag: point.tag, id: point.id };
+    const item = allHighlightables.find((p) => p.id === activeHighlight);
+    if (!item) return null;
+    if (index >= item.highlightStart && index < item.highlightEnd) {
+      return { tag: item.tag, id: item.id };
     }
     return null;
   };
@@ -212,15 +233,25 @@ function App(): JSX.Element {
     setTimeout(() => setDownloadConfirmed(false), 2000);
   }, [editedBrief]);
 
+  // Handle client reply text input for a question
+  const handleReplyChange = useCallback(
+    (questionId: string, text: string): void => {
+      setReplies((prev) => ({ ...prev, [questionId]: text }));
+    },
+    []
+  );
+
   // Active point info for missing-notice
   const activePoint = activeHighlight
     ? allPoints.find((p) => p.id === activeHighlight)
     : null;
+  const activeScopeRisk = activeHighlight
+    ? scopeRisks.find((r) => r.id === activeHighlight)
+    : null;
   const isActiveMissing = activePoint?.tag === 'missing';
   const activeHasWords =
-    activePoint &&
-    activePoint.highlightStart !== -1 &&
-    activePoint.highlightEnd !== -1;
+    (activePoint && activePoint.highlightStart !== -1 && activePoint.highlightEnd !== -1) ||
+    (activeScopeRisk && activeScopeRisk.start !== -1 && activeScopeRisk.end !== -1);
 
   // Render highlighted original text using character positions (no wrapper div)
   const renderHighlightedText = (): JSX.Element => {
@@ -242,7 +273,6 @@ function App(): JSX.Element {
       if (highlight) {
         const isStart = i === 0 || !getCharHighlight(i - 1);
         if (isStart) {
-          const point = allPoints.find((p) => p.id === highlight.id);
           const wordEnd = chars.findIndex(
             (_, j) => j > i && !getCharHighlight(j)
           );
@@ -259,12 +289,18 @@ function App(): JSX.Element {
               data-highlight-id={highlight.id}
               onClick={(e) => {
                 e.stopPropagation();
-                if (point) handleSelectPoint(point);
+                const p = allPoints.find((pt) => pt.id === highlight.id);
+                const r = scopeRisks.find((sr) => sr.id === highlight.id);
+                if (p) handleSelectPoint(p);
+                if (r) handleSelectScopeRisk(r);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  if (point) handleSelectPoint(point);
+                  const p = allPoints.find((pt) => pt.id === highlight.id);
+                  const r = scopeRisks.find((sr) => sr.id === highlight.id);
+                  if (p) handleSelectPoint(p);
+                  if (r) handleSelectScopeRisk(r);
                 }
               }}
             >
@@ -345,12 +381,20 @@ function App(): JSX.Element {
             spellCheck={true}
           />
           <span className="char-count">{inputText.length} characters</span>
+          {!review.isClientRequest && inputText.trim() && (
+            <div className="alert alert-info">
+              {review.inputCheckReason === 'too_short'
+                ? 'Please paste a more detailed client request (at least 8 words).'
+                : 'This looks like a general question, not a client project request. Please paste the actual client message.'}
+            </div>
+          )}
           <div className="btn-group">
             <button
               className="btn btn-outline"
               onClick={handleClear}
               disabled={!inputText.trim()}
               aria-label="Clear and start again"
+              type="button"
             >
               Clear and start again
             </button>
@@ -358,110 +402,168 @@ function App(): JSX.Element {
         </section>
 
         {/* Two-column review area with independent scrolling */}
-        <div className="review-grid">
-          {/* Original text panel */}
-          <section className="card original-text-panel">
-            <h2>Original text</h2>
-            <p>
-              Your original request appears here. Click a tagged point on the right to highlight its exact words here.
-            </p>
-            {isActiveMissing && !activeHasWords && (
-              <div className="missing-notice">
-                Not mentioned in the request
+        {review.isClientRequest && (
+          <div className="review-grid">
+            {/* Original text panel */}
+            <section className="card original-text-panel">
+              <h2>Original text</h2>
+              <p>
+                Your original request appears here. Click a tagged point on the right to highlight its exact words here.
+              </p>
+              {isActiveMissing && !activeHasWords && (
+                <div className="missing-notice">
+                  Not mentioned in the request
+                </div>
+              )}
+              <div
+                ref={originalTextRef}
+                className="scroll-pane original-text-scroll"
+                tabIndex={0}
+                aria-label="Original text"
+              >
+                {renderHighlightedText()}
               </div>
-            )}
-            <div
-              ref={originalTextRef}
-              className="scroll-pane original-text-scroll"
-              tabIndex={0}
-              aria-label="Original text"
-            >
-              {renderHighlightedText()}
-            </div>
-          </section>
+            </section>
 
-          {/* Review panel */}
-          <section className="card review-panel">
-            <h2>Review &amp; tags</h2>
-            <p>
-              Each point is tagged <strong>Confirmed</strong>, <strong>Unclear</strong>, or <strong>Missing</strong>. Click any point to highlight its words in the original text on the left.
-            </p>
-            <div className="scroll-pane review-scroll" tabIndex={0} aria-label="Review points">
-              <div className="review-list">
-                {review.confirmed.length > 0 ? (
-                  <>
-                    <h3>Confirmed ({review.confirmed.length})</h3>
-                    {review.confirmed.map((p) => renderReviewPoint(p, 'confirmed', 'Confirmed'))}
-                  </>
-                ) : (
-                  <div className="empty-state">No confirmed requirements found yet.</div>
-                )}
+            {/* Review panel */}
+            <section className="card review-panel">
+              <h2>Review &amp; tags</h2>
+              <p>
+                Each point is tagged <strong>Confirmed</strong>, <strong>Unclear</strong>, or <strong>Missing</strong>. Click any point to highlight its words in the original text on the left.
+              </p>
+              {review.projectType && (
+                <div className="project-type-info">
+                  <strong>Project type:</strong> {review.projectType === 'both' ? 'Website and Logo' : review.projectType.charAt(0).toUpperCase() + review.projectType.slice(1)}
+                </div>
+              )}
+              <div className="scroll-pane review-scroll" tabIndex={0} aria-label="Review points">
+                <div className="review-list">
+                  {review.confirmed.length > 0 ? (
+                    <>
+                      <h3>Confirmed ({review.confirmed.length})</h3>
+                      {review.confirmed.map((p) => renderReviewPoint(p, 'confirmed', 'Confirmed'))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No confirmed requirements found yet.</div>
+                  )}
 
-                {review.unclear.length > 0 ? (
-                  <>
-                    <h3>Unclear ({review.unclear.length})</h3>
-                    {review.unclear.map((p) => renderReviewPoint(p, 'unclear', 'Unclear'))}
-                  </>
-                ) : (
-                  <div className="empty-state">No unclear wording found.</div>
-                )}
+                  {review.unclear.length > 0 ? (
+                    <>
+                      <h3>Unclear ({review.unclear.length})</h3>
+                      {review.unclear.map((p) => renderReviewPoint(p, 'unclear', 'Unclear'))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No unclear wording found.</div>
+                  )}
 
-                {review.missing.length > 0 ? (
-                  <>
-                    <h3>Missing ({review.missing.length})</h3>
-                    {review.missing.map((p) => renderReviewPoint(p, 'missing', 'Missing'))}
-                  </>
-                ) : (
-                  <div className="empty-state">No missing decisions found.</div>
-                )}
+                  {review.missing.length > 0 ? (
+                    <>
+                      <h3>Missing ({review.missing.length})</h3>
+                      {review.missing.map((p) => renderReviewPoint(p, 'missing', 'Missing'))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No missing decisions found.</div>
+                  )}
 
-                {allPoints.length === 0 && (
-                  <div className="empty-state">
-                    Paste a client request to begin the review.
-                  </div>
-                )}
+                  {scopeRisks.length > 0 ? (
+                    <>
+                      <h3>
+                        Scope risk ({scopeRiskLevel})
+                      </h3>
+                      {scopeRisks.map((r) => (
+                        <button
+                          key={r.id}
+                          className={`review-point scope-risk scope-${r.rating.toLowerCase()} ${activeHighlight === r.id ? 'selected' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectScopeRisk(r);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleSelectScopeRisk(r);
+                            }
+                          }}
+                          aria-pressed={activeHighlight === r.id}
+                          aria-label={`Scope risk ${r.rating}: ${r.label}`}
+                          type="button"
+                        >
+                          <span
+                            className={`tag-badge scope-${r.rating.toLowerCase()}`}
+                          >
+                            {r.rating}
+                          </span>
+                          <div className="review-content">
+                            <div className="review-label">{r.label}</div>
+                            <p className="review-quote">“{r.quote}”</p>
+                          </div>
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <div className="empty-state">No scope risks identified.</div>
+                  )}
+
+                  {allPoints.length === 0 && scopeRisks.length === 0 && (
+                    <div className="empty-state">
+                      Paste a client request to begin the review.
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          </section>
-        </div>
+            </section>
+          </div>
+        )}
 
         {/* Output panel: brief, checklist, questions */}
-        {inputText.trim() && (
+        {inputText.trim() && review.isClientRequest && (
           <section className="card output-panel">
             <h2>Draft output (editable)</h2>
 
             <div className="btn-group">
               <button
                 className="btn btn-primary"
-                onClick={handleCopyBrief}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleCopyBrief();
+                }}
                 disabled={!briefDraft.trim()}
                 aria-label={
                   copyConfirmed === 'brief'
                     ? 'Brief copied to clipboard'
                     : 'Copy draft brief to clipboard'
                 }
+                type="button"
               >
                 {copyConfirmed === 'brief' ? '✓ Copied!' : 'Copy brief'}
               </button>
               <button
                 className="btn btn-secondary"
-                onClick={handleCopyChecklist}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleCopyChecklist();
+                }}
                 disabled={review.confirmed.length === 0}
                 aria-label={
                   copyConfirmed === 'checklist'
                     ? 'Checklist copied to clipboard'
                     : 'Copy checklist to clipboard'
                 }
+                type="button"
               >
                 {copyConfirmed === 'checklist' ? '✓ Copied!' : 'Copy checklist'}
               </button>
               <button
                 className="btn btn-secondary download-btn"
-                onClick={handleDownloadBrief}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleDownloadBrief();
+                }}
                 disabled={!briefDraft.trim()}
                 aria-label={
                   downloadConfirmed ? 'Brief downloaded' : 'Download brief as text file'
                 }
+                type="button"
               >
                 {downloadConfirmed ? '✓ Downloaded!' : 'Download brief (.txt)'}
               </button>
@@ -520,41 +622,70 @@ function App(): JSX.Element {
               </p>
               <div className="question-list">
                 {questions.length > 0 ? (
-                  questions.map((q) => (
-                    <div key={q.id} className="question-item">
-                      <span className={`imp-badge imp-${q.importance.toLowerCase()}`}>
-                        {q.importance}
-                      </span>
-                      <p className="question-text">{q.text}</p>
-                      <button
-                        className="btn btn-outline"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleCopyQuestion(q.text);
-                        }}
-                        aria-label={
-                          copyMessageConfirmed === `q-${q.text}`
-                            ? 'Question copied'
-                            : `Copy question: ${q.text}`
-                        }
-                      >
-                        {copyMessageConfirmed === `q-${q.text}` ? '✓' : 'Copy'}
-                      </button>
-                    </div>
-                  ))
+                  questions.map((q) => {
+                    const reply = replies[q.id] || '';
+                    const status = getQuestionStatus(q, reply, review.confirmed);
+                    return (
+                      <div key={q.id} className="question-item">
+                        <span className={`imp-badge imp-${q.importance.toLowerCase()}`}>
+                          {q.importance}
+                        </span>
+                        <p className="question-text">{q.text}</p>
+                        <div className="answer-box">
+                          <input
+                            type="text"
+                            placeholder="Client's reply"
+                            value={reply}
+                            onChange={(e) =>
+                              handleReplyChange(q.id, e.target.value)}
+                            aria-label={`Reply to: ${q.text}`}
+                          />
+                          <span
+                            className={`status-badge status-${status.status}`}
+                            title={status.reason || ''}
+                          >
+                            {status.status === 'Conflicts'
+                              ? `Conflicts: ${status.reason}`
+                              : status.status.charAt(0).toUpperCase() +
+                                status.status.slice(1)}
+                          </span>
+                        </div>
+                        <button
+                          className="btn btn-outline"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleCopyQuestion(q.text);
+                          }}
+                          aria-label={
+                            copyMessageConfirmed === `q-${q.text}`
+                              ? 'Question copied'
+                              : `Copy question: ${q.text}`
+                          }
+                          type="button"
+                        >
+                          {copyMessageConfirmed === `q-${q.text}` ? '✓' : 'Copy'}
+                        </button>
+                      </div>
+                    )
+                  })
                 ) : (
                   <div className="empty-state">No questions generated yet.</div>
                 )}
               </div>
               <button
                 className="btn btn-primary"
-                onClick={handleCopyQuestions}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleCopyQuestions();
+                }}
                 disabled={questions.length === 0}
                 aria-label={
                   copyMessageConfirmed === 'questions'
                     ? 'All questions copied as message'
                     : 'Copy all questions as a client message'
                 }
+                type="button"
               >
                 {copyMessageConfirmed === 'questions' ? '✓ Message copied!' : 'Copy as message'}
               </button>
@@ -565,7 +696,7 @@ function App(): JSX.Element {
 
       <footer>
         <p>
-          <strong>BriefReady</strong> &middot; Team Gurada &middot; CodeWarriors India 2026 &mdash; Round 2
+          <strong>BriefReady</strong> &middot; Team Gurada &middot; CodeWarriors India 2026 &mdash; Round 3
         </p>
       </footer>
     </main>

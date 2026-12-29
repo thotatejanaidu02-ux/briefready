@@ -1,5 +1,12 @@
 import { VAGUE_WORDS, buildVagueWordRegex } from './vagueWords';
 import { findMissingDecisions } from './missingDecisions';
+import { ScopeRisk } from './scopeRisk';
+import {
+  isClientRequest,
+  detectProjectType,
+  getTypeSpecificQuestions,
+  ProjectType,
+} from './inputCheck';
 
 export type ReviewTag = 'confirmed' | 'unclear' | 'missing';
 
@@ -12,6 +19,23 @@ export interface ReviewPoint {
   highlightStart: number;   // character start position in original text
   highlightEnd: number;     // character end position (exclusive)
   checklistItem?: string;   // for confirmed: checklist item
+}
+
+export interface ScopeRiskQuestion {
+  id: string;
+  text: string;
+  importance: 'High' | 'Medium' | 'Low';
+  source: 'missing' | 'unclear' | 'scope';
+  label?: string;
+}
+
+export interface BuildReviewResult {
+  confirmed: ReviewPoint[];
+  unclear: ReviewPoint[];
+  missing: ReviewPoint[];
+  projectType: ProjectType;
+  isClientRequest: boolean;
+  inputCheckReason?: string;
 }
 
 /**
@@ -165,6 +189,8 @@ function detectConfirmed(text: string): ReviewPoint[] {
     /INR\s*\d[\d,]*(\.\d+)?/gi,
     // $500
     /\$\s*\d[\d,]*(\.\d+)?/gi,
+    // 15000 rupees
+    /\d[\d,]*\s*rupees\b/gi,
     // "15k" near budget/cost/price
     /(budget|cost|price).{0,30}?\d+k/gi,
     /\d+k.{0,30}?(budget|cost|price)/gi,
@@ -174,7 +200,7 @@ function detectConfirmed(text: string): ReviewPoint[] {
     const matches = findAllMatches(text, pattern);
     for (const m of matches) {
       // Only treat as budget if it's near a budget/cost/price word, or is a currency symbol amount
-      const isCurrency = /^[₹$]/.test(m.match) || /^Rs\.?\s/.test(m.match) || /^INR\s/.test(m.match);
+      const isCurrency = /^[₹$]/.test(m.match) || /^Rs\.?\s/.test(m.match) || /^INR\s/.test(m.match) || /rupees\b/i.test(m.match);
       const hasBudgetWord = /budget|cost|price/i.test(m.match);
 
       if (!isCurrency && !hasBudgetWord) continue;
@@ -212,6 +238,17 @@ function detectConfirmed(text: string): ReviewPoint[] {
     /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\b/gi,
     // 25/12/2026, 25-12-2026
     /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g,
+    // by Friday, by Monday, etc.
+    /\bby\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/gi,
+    // by 25 December, by Jan 20
+    /\bby\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    /\bby\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\b/gi,
+    // before 5 Jan
+    /\bbefore\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    // within 2 weeks, within 10 days
+    /\bwithin\s+\d+\s+(?:day|days|week|weeks|month|months)\b/gi,
+    // in 10 days, in 2 weeks
+    /\bin\s+\d+\s+(?:day|days|week|weeks|month|months)\b/gi,
   ];
 
   for (const pattern of datePatterns) {
@@ -330,21 +367,71 @@ function detectUnclear(text: string): ReviewPoint[] {
 }
 
 /**
- * Build the full review from the input text.
+ * Normalize a string for quote comparison: lowercase and collapse whitespace.
  */
-export function buildReview(text: string): {
-  confirmed: ReviewPoint[];
-  unclear: ReviewPoint[];
-  missing: ReviewPoint[];
-} {
+function normalizeForQuote(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Verify that each point's quoted phrase appears exactly (case-insensitive,
+ * whitespace-normalized) in the original text. Points whose quotes are not
+ * found in the original are dropped. Missing points (quote === 'not stated')
+ * are always kept since they represent decisions never made.
+ */
+export function verifyQuotes(
+  original: string,
+  points: ReviewPoint[]
+): ReviewPoint[] {
+  const normalizedOriginal = normalizeForQuote(original);
+
+  return points.filter((p) => {
+    // Missing points have no quote from the original — always keep.
+    if (p.quote === 'not stated') {
+      return true;
+    }
+    // Empty quotes are dropped.
+    if (!p.quote.trim()) {
+      return false;
+    }
+    const normalizedQuote = normalizeForQuote(p.quote);
+    if (!normalizedQuote) {
+      return false;
+    }
+    return normalizedOriginal.includes(normalizedQuote);
+  });
+}
+
+/**
+ * Build the full review from the input text, with input check and project type detection.
+ */
+export function buildReview(text: string): BuildReviewResult {
   const trimmed = text.trim();
+
+  // Input check: if not a client request, return empty results
+  const inputCheck = isClientRequest(trimmed);
+  if (!inputCheck.isClientRequest) {
+    return {
+      confirmed: [],
+      unclear: [],
+      missing: [],
+      projectType: null,
+      isClientRequest: false,
+      inputCheckReason: inputCheck.reason,
+    };
+  }
+
   if (!trimmed) {
-    return { confirmed: [], unclear: [], missing: [] };
+    return { confirmed: [], unclear: [], missing: [], projectType: null, isClientRequest: true };
   }
 
   let confirmed = detectConfirmed(trimmed);
   let unclear = detectUnclear(trimmed);
   const missingDecisions = findMissingDecisions(trimmed);
+
+  // Quote verification: drop any point whose quoted text is not in the original.
+  confirmed = verifyQuotes(trimmed, confirmed);
+  unclear = verifyQuotes(trimmed, unclear);
 
   // Conflict detection: if different deliverables are offered as alternatives
   // or disagreements, tag them Unclear instead of Confirmed.
@@ -366,18 +453,18 @@ export function buildReview(text: string): {
     }
   }
 
-  // If a date is confirmed, remove deadline from missing
+  // Project type detection
+  const projectType = detectProjectType(trimmed);
+
+  // Confirmation flags for filtering missing decisions
   const hasConfirmedDate = confirmed.some((p) => p.id === 'confirmed-date');
-  // If a budget is confirmed, remove budget from missing
   const hasConfirmedBudget = confirmed.some((p) => p.id === 'confirmed-budget');
-  // If contact form or login is confirmed, remove features from missing
   const hasConfirmedContactForm = confirmed.some(
     (p) => p.id === 'confirmed-contact-form'
   );
   const hasConfirmedLogin = confirmed.some((p) => p.id === 'confirmed-login');
   const hasConfirmedFeature =
     hasConfirmedContactForm || hasConfirmedLogin;
-  // If a page limit is confirmed, remove pages from missing
   const hasConfirmedPageLimit = confirmed.some(
     (p) => p.id === 'confirmed-page-limit'
   );
@@ -386,12 +473,15 @@ export function buildReview(text: string): {
   for (const d of missingDecisions) {
     // Skip deadline if a date is confirmed
     if (d.id === 'deadline' && hasConfirmedDate) continue;
-    // Skip budget if a budget is confirmed
+    // Skip budget if a budget is confirmed (amount stated, not just keyword)
     if (d.id === 'budget' && hasConfirmedBudget) continue;
     // Skip features if contact form or login is confirmed
     if (d.id === 'features' && hasConfirmedFeature) continue;
     // Skip pages if a page limit is confirmed
     if (d.id === 'pages' && hasConfirmedPageLimit) continue;
+    // Logo and website requests do not produce pages, features, or platform questions
+    if (projectType === 'logo' && (d.id === 'pages' || d.id === 'features')) continue;
+    if ((projectType === 'website' || projectType === 'logo' || projectType === 'both') && d.id === 'platform') continue;
 
     missing.push({
       id: `missing-${d.id}`,
@@ -405,7 +495,43 @@ export function buildReview(text: string): {
     });
   }
 
-  return { confirmed, unclear, missing };
+  // Budget is confirmed only when an amount is stated (e.g. "budget 20k", "$500").
+  // A price question like "how much would it cost?" does NOT confirm budget.
+  // findMissingDecisions may filter out budget just because the word "cost"/"budget" appears;
+  // restore it to missing when no amount was confirmed.
+  if (!hasConfirmedBudget && !missing.some((p) => p.id === 'missing-budget')) {
+    missing.push({
+      id: 'missing-budget',
+      tag: 'missing',
+      label: 'Budget or price range',
+      quote: 'not stated',
+      question: 'What is your budget?',
+      highlightStart: -1,
+      highlightEnd: -1,
+      checklistItem: 'Budget discussed',
+    });
+  }
+
+  // Add type-specific missing decisions
+  if (projectType === 'logo' || projectType === 'both') {
+    const logoQuestions = getTypeSpecificQuestions('logo');
+    logoQuestions.forEach((q, i) => {
+      // Skip Budget and Deadline - already covered by existing missingDecisions
+      if (q.label === 'Budget' || q.label === 'Deadline') return;
+      missing.push({
+        id: `missing-logo-${i}`,
+        tag: 'missing',
+        label: q.label,
+        quote: 'not stated',
+        question: q.question,
+        highlightStart: -1,
+        highlightEnd: -1,
+        checklistItem: q.checklistItem,
+      });
+    });
+  }
+
+  return { confirmed, unclear, missing, projectType, isClientRequest: true };
 }
 
 /**
@@ -415,7 +541,9 @@ export function generateBrief(
   confirmed: ReviewPoint[],
   unclear: ReviewPoint[],
   missing: ReviewPoint[],
-  originalText: string
+  originalText: string,
+  scopeRisks?: ScopeRisk[],
+  projectType?: ProjectType
 ): string {
   const lines: string[] = [];
 
@@ -425,6 +553,19 @@ export function generateBrief(
   // Original request
   lines.push('Original request:');
   lines.push(`"${originalText}"`);
+  lines.push('');
+
+  // Project type
+  lines.push('Project type:');
+  if (projectType === 'website') {
+    lines.push('- Website');
+  } else if (projectType === 'logo') {
+    lines.push('- Logo');
+  } else if (projectType === 'both') {
+    lines.push('- Website and Logo');
+  } else {
+    lines.push('- Not yet specified');
+  }
   lines.push('');
 
   // Confirmed
@@ -486,6 +627,18 @@ export function generateBrief(
   }
   lines.push('');
 
+  // Scope risks
+  lines.push('Scope risks:');
+  if (scopeRisks && scopeRisks.length > 0) {
+    scopeRisks.forEach((r) => {
+      lines.push(`- [${r.rating}] ${r.label} — "${r.quote}"`);
+      lines.push(`  Question: ${r.question}`);
+    });
+  } else {
+    lines.push('- None identified');
+  }
+  lines.push('');
+
   // Deliverables (only real deliverables)
   lines.push('Deliverables:');
   if (confirmedDeliverables.length > 0) {
@@ -503,7 +656,20 @@ export function generateBrief(
       lines.push(`- [ ] ${p.checklistItem}`);
     });
   } else {
-    lines.push('- [ ] No clearly stated deliverables found. Confirm with the client.');
+    // Use type-specific checklist items when no confirmed items exist
+    if (projectType === 'website') {
+      const websiteQuestions = getTypeSpecificQuestions('website');
+      websiteQuestions.forEach((q) => {
+        lines.push(`- [ ] ${q.checklistItem}`);
+      });
+    } else if (projectType === 'logo') {
+      const logoQuestions = getTypeSpecificQuestions('logo');
+      logoQuestions.forEach((q) => {
+        lines.push(`- [ ] ${q.checklistItem}`);
+      });
+    } else {
+      lines.push('- [ ] No clearly stated deliverables found. Confirm with the client.');
+    }
   }
   lines.push('');
 
@@ -515,13 +681,15 @@ export function generateBrief(
 }
 
 /**
- * Generate the client questions from unclear and missing points, sorted by importance.
+ * Generate the client questions from unclear, missing, and scope-risk points,
+ * sorted by importance (High → Medium → Low).
  */
 export function generateQuestions(
   unclear: ReviewPoint[],
-  missing: ReviewPoint[]
-): { id: string; text: string; importance: 'High' | 'Medium' | 'Low'; source: 'missing' | 'unclear' }[] {
-  const questions: { id: string; text: string; importance: 'High' | 'Medium' | 'Low'; source: 'missing' | 'unclear' }[] = [];
+  missing: ReviewPoint[],
+  scopeRisks?: ScopeRisk[]
+): ScopeRiskQuestion[] {
+  const questions: ScopeRiskQuestion[] = [];
 
   missing.forEach((p) => {
     if (p.question) {
@@ -530,6 +698,7 @@ export function generateQuestions(
         text: p.question,
         importance: 'High',
         source: 'missing',
+        label: p.label,
       });
     }
   });
@@ -541,9 +710,22 @@ export function generateQuestions(
         text: p.question,
         importance: 'Medium',
         source: 'unclear',
+        label: p.label,
       });
     }
   });
+
+  if (scopeRisks) {
+    scopeRisks.forEach((r) => {
+      questions.push({
+        id: r.id,
+        text: r.question,
+        importance: r.rating,
+        source: 'scope',
+        label: r.label,
+      });
+    });
+  }
 
   const order: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
   questions.sort((a, b) => order[a.importance] - order[b.importance]);
@@ -571,4 +753,180 @@ export function generateCopyMessage(questions: { text: string; importance: strin
   lines.push('Thanks!');
 
   return lines.join('\n');
+}
+
+/**
+ * Extract a budget amount from text. Handles currency symbols (₹, $, Rs, INR),
+ * the word "rupees", and "Xk" notation.
+ */
+export function extractBudgetAmount(text: string): number | null {
+  const patterns = [
+    /₹\s*(\d[\d,]*)/gi,
+    /Rs\.?\s*(\d[\d,]*)/gi,
+    /INR\s*(\d[\d,]*)/gi,
+    /\$\s*(\d[\d,]*)/gi,
+    /(\d[\d,]*)\s*rupees\b/gi,
+  ];
+  for (const pattern of patterns) {
+    const m = text.match(pattern);
+    if (m) {
+      const cleaned = m[0].replace(/[^0-9.,]/g, '');
+      const numPart = cleaned.replace(/[,.]/g, '');
+      const num = parseInt(numPart, 10);
+      if (!isNaN(num)) return num;
+    }
+  }
+  const kMatch = text.match(/(\d+)k\b/i);
+  if (kMatch) {
+    const n = parseInt(kMatch[1], 10);
+    if (!isNaN(n)) return n * 1000;
+  }
+  // Plain number (e.g. "35000")
+  const plainMatch = text.match(/^(\d[\d,]*)$/);
+  if (plainMatch) {
+    const cleaned = plainMatch[1].replace(/[,.]/g, '');
+    const num = parseInt(cleaned, 10);
+    if (!isNaN(num)) return num;
+  }
+  return null;
+}
+
+/**
+ * Extract a page count from text (e.g. "5 pages", "max 10 pages").
+ */
+export function extractPageCount(text: string): number | null {
+  const m = text.match(/(\d+)\s*pages?\b/i);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (!isNaN(n)) return n;
+  }
+  return null;
+}
+
+/**
+ * Extract a deadline mention from text (e.g. "by Friday", "25 December").
+ */
+export function extractDeadline(text: string): string | null {
+  const patterns = [
+    /\bby\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/gi,
+    /\bby\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    /\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/gi,
+    /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g,
+  ];
+  for (const pattern of patterns) {
+    const m = text.match(pattern);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+export function getQuestionType(label: string): 'budget' | 'pages' | 'deadline' | 'other' {
+  const l = label.toLowerCase();
+  if (l.includes('budget') || l.includes('price')) return 'budget';
+  if (l.includes('page')) return 'pages';
+  if (l.includes('date') || l.includes('deadline')) return 'deadline';
+  return 'other';
+}
+
+export function getOriginalValueForType(
+  type: 'budget' | 'pages' | 'deadline',
+  confirmedPoints: ReviewPoint[]
+): string | number | null {
+  if (type === 'budget') {
+    const p = confirmedPoints.find((cp) => cp.id === 'confirmed-budget');
+    if (p) {
+      const amount = extractBudgetAmount(p.quote);
+      if (amount !== null) return amount;
+    }
+    return null;
+  }
+  if (type === 'pages') {
+    const p = confirmedPoints.find((cp) => cp.id === 'confirmed-page-limit');
+    if (p) {
+      const count = extractPageCount(p.quote);
+      if (count !== null) return count;
+    }
+    return null;
+  }
+  if (type === 'deadline') {
+    const p = confirmedPoints.find((cp) => cp.id === 'confirmed-date');
+    if (p) {
+      return p.quote;
+    }
+    return null;
+  }
+  return null;
+}
+
+export function getReplyValueForType(
+  type: 'budget' | 'pages' | 'deadline',
+  reply: string
+): string | number | null {
+  if (type === 'budget') {
+    return extractBudgetAmount(reply);
+  }
+  if (type === 'pages') {
+    return extractPageCount(reply);
+  }
+  if (type === 'deadline') {
+    return extractDeadline(reply);
+  }
+  return null;
+}
+
+export function valuesDiffer(
+  type: 'budget' | 'pages' | 'deadline',
+  original: string | number,
+  reply: string | number
+): boolean {
+  if (type === 'budget' || type === 'pages') {
+    const o = typeof original === 'number' ? original : extractBudgetAmount(String(original));
+    const r = typeof reply === 'number' ? reply : extractBudgetAmount(String(reply));
+    if (o !== null && r !== null) return o !== r;
+    return false;
+  }
+  if (type === 'deadline') {
+    return String(original).toLowerCase().trim() !== String(reply).toLowerCase().trim();
+  }
+  return false;
+}
+
+export interface QuestionStatus {
+  status: 'Empty' | 'Answered' | 'Conflicts';
+  reason?: string;
+}
+
+export function getQuestionStatus(
+  question: ScopeRiskQuestion,
+  reply: string,
+  confirmedPoints: ReviewPoint[]
+): QuestionStatus {
+  const trimmedReply = reply.trim();
+  if (!trimmedReply) {
+    return { status: 'Empty' };
+  }
+
+  const questionType = getQuestionType(question.label || '');
+  if (questionType === 'other') {
+    return { status: 'Answered' };
+  }
+
+  const originalValue = getOriginalValueForType(questionType, confirmedPoints);
+  if (!originalValue) {
+    return { status: 'Answered' };
+  }
+
+  const replyValue = getReplyValueForType(questionType, trimmedReply);
+  if (!replyValue) {
+    return { status: 'Answered' };
+  }
+
+  if (valuesDiffer(questionType, originalValue, replyValue)) {
+    return {
+      status: 'Conflicts',
+      reason: `Original says "${originalValue}", reply says "${replyValue}"`,
+    };
+  }
+
+  return { status: 'Answered' };
 }
